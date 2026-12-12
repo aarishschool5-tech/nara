@@ -5,7 +5,8 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.4.1';
+const APP_VERSION = '1.5.0';
+const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -2345,3 +2346,21 @@ sideways.addEventListener?.('change', keepPortrait);
 window.addEventListener('resize', keepPortrait);
 window.addEventListener('orientationchange', () => setTimeout(keepPortrait, 50));
 screen.orientation?.addEventListener?.('change', keepPortrait);
+
+/* ---------- Start-up animation ----------
+   Plays once each time a signed-in person opens the app: logo fades in, the Himalayan outline
+   follows a moment later, then the mountains fade out, then the logo, and the app appears.
+   Tap to skip. */
+(function launchAnimation() {
+  const el = document.getElementById('launch');
+  if (!el) return;
+  let first = false;
+  try { first = !sessionStorage.getItem('nara:launched'); sessionStorage.setItem('nara:launched', '1'); } catch { /* private mode */ }
+  if (!first || !isLoggedIn() || location.hash.includes('access_token')) { el.remove(); return; }
+  el.classList.toggle('no-bar', !LAUNCH_LOADER);
+  el.classList.toggle('quick', reduceMotion());
+  el.hidden = false;
+  const done = () => { el.classList.add('gone'); setTimeout(() => el.remove(), 320); };
+  el.addEventListener('animationend', (e) => { if (e.target === el) el.remove(); });
+  el.addEventListener('click', done);
+})();
