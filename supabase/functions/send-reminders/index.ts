@@ -17,7 +17,9 @@ const CRON_SECRET = Deno.env.get('CRON_SECRET') ?? '';
 // error instead of crashing the function before it can answer.
 let vapidError = '';
 try {
-  const subject = Deno.env.get('VAPID_SUBJECT') ?? '';
+  // Forgiving: trims spaces and quotes, and adds the mailto: if only an email address was entered.
+  let subject = (Deno.env.get('VAPID_SUBJECT') ?? '').trim().replace(/^["']|["']$/g, '').trim();
+  if (/^[^\s@:]+@[^\s@]+\.[^\s@]+$/.test(subject)) subject = `mailto:${subject}`;
   if (!/^(mailto:|https:)/.test(subject)) throw new Error('VAPID_SUBJECT must start with mailto: (for example mailto:you@example.com).');
   if (!Deno.env.get('VAPID_PUBLIC_KEY')) throw new Error('VAPID_PUBLIC_KEY secret is missing.');
   if (!Deno.env.get('VAPID_PRIVATE_KEY')) throw new Error('VAPID_PRIVATE_KEY secret is missing.');
