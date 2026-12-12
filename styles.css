@@ -572,9 +572,9 @@ main.with-tabbar { padding-left: calc(var(--safe-left) + var(--s2)); padding-rig
    web, so app.js adds .rot-l / .rot-r and the whole page is counter-rotated.)
    ========================================================================== */
 html.rot, html.rot body { overflow: hidden; height: 100%; }
-html.rot body { position: fixed; top: 0; left: 0; width: var(--rh); height: var(--rw); transform-origin: 0 0; }
-html.rot-l body { transform: translateY(var(--rh)) rotate(-90deg); --safe-top: env(safe-area-inset-left, 0px); --safe-bottom: env(safe-area-inset-right, 0px); --safe-left: 0px; --safe-right: 0px; }
-html.rot-r body { transform: translateX(var(--rw)) rotate(90deg); --safe-top: env(safe-area-inset-right, 0px); --safe-bottom: env(safe-area-inset-left, 0px); --safe-left: 0px; --safe-right: 0px; }
+html.rot body { position: fixed; top: 0; left: 0; width: 100vh; width: 100dvh; height: 100vw; height: 100dvw; transform-origin: 0 0; }
+html.rot-l body { transform: translateY(100vh) rotate(-90deg); transform: translateY(100dvh) rotate(-90deg); --safe-top: env(safe-area-inset-left, 0px); --safe-bottom: env(safe-area-inset-right, 0px); --safe-left: 0px; --safe-right: 0px; }
+html.rot-r body { transform: translateX(100vw) rotate(90deg); transform: translateX(100dvw) rotate(90deg); --safe-top: env(safe-area-inset-right, 0px); --safe-bottom: env(safe-area-inset-left, 0px); --safe-left: 0px; --safe-right: 0px; }
 html.rot #app { height: 100%; }
 html.rot main { height: 100%; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 

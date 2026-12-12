@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.4.1';
 
 /* ---------- Small helpers ---------- */
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -2331,13 +2331,14 @@ try { screen.orientation?.lock?.('portrait').catch(() => {}); } catch { /* not s
 const sideways = window.matchMedia('(orientation: landscape) and (max-height: 520px) and (hover: none) and (pointer: coarse)');
 function keepPortrait() {
   const root = document.documentElement;
-  const angle = (screen.orientation && typeof screen.orientation.angle === 'number') ? screen.orientation.angle : (window.orientation || 0);
+  // iPhone: window.orientation is 90 when turned counter-clockwise, -90 when clockwise.
+  // Elsewhere screen.orientation.angle uses 90 for counter-clockwise and 270 for clockwise.
+  const angle = typeof window.orientation === 'number' ? window.orientation : (screen.orientation?.angle ?? 0);
+  const ccw = angle === 90 || angle === -270;
   const on = sideways.matches;
   root.classList.toggle('rot', on);
-  root.classList.toggle('rot-l', on && (angle === 90 || angle === -270));
-  root.classList.toggle('rot-r', on && !(angle === 90 || angle === -270));
-  root.style.setProperty('--rw', `${window.innerWidth}px`);
-  root.style.setProperty('--rh', `${window.innerHeight}px`);
+  root.classList.toggle('rot-l', on && ccw);
+  root.classList.toggle('rot-r', on && !ccw);
 }
 keepPortrait();
 sideways.addEventListener?.('change', keepPortrait);
