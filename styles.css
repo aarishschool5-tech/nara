@@ -577,3 +577,24 @@ html.rot-l body { transform: translateY(var(--rh)) rotate(-90deg); --safe-top: e
 html.rot-r body { transform: translateX(var(--rw)) rotate(90deg); --safe-top: env(safe-area-inset-right, 0px); --safe-bottom: env(safe-area-inset-left, 0px); --safe-left: 0px; --safe-right: 0px; }
 html.rot #app { height: 100%; }
 html.rot main { height: 100%; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+
+/* My products (Plus) */
+.mine { display: flex; align-items: center; gap: 12px; margin: 0 0 var(--s2) 44px; padding: 8px; border: var(--hair); background: var(--ink-04); }
+.mine-img { width: 48px; height: 48px; flex: 0 0 48px; object-fit: cover; background: var(--ink-08); display: block; }
+.mine-name { display: block; font-size: 14px; font-weight: 600; line-height: 1.3; }
+.mine-sub { display: block; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-72); margin-top: 2px; }
+.mine-del { font-size: 22px; line-height: 1; color: var(--ink-72); flex: 0 0 44px; }
+.add-product { display: flex; align-items: center; gap: var(--s2); margin-top: var(--s2); padding: 12px; border: 1px dashed var(--ink-40); text-decoration: none; min-height: 64px; }
+.add-product .add-icon { width: 40px; height: 40px; flex: 0 0 40px; border: var(--line); display: flex; align-items: center; justify-content: center; }
+.add-product .add-icon svg { width: 20px; height: 20px; }
+.add-product b { display: block; font-weight: 600; font-size: 15px; }
+.add-product .grow > span { display: block; font-size: 13px; color: var(--ink-72); }
+.add-product .arrow { font-size: 24px; color: var(--accent); }
+.shot { display: block; position: relative; cursor: pointer; }
+.shot input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.shot-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; aspect-ratio: 4 / 3; border: 1px dashed var(--ink-40); text-align: center; padding: var(--s3); }
+.shot-empty svg { width: 32px; height: 32px; }
+.shot-empty b { font-weight: 600; }
+.shot-empty span { font-size: 13px; color: var(--ink-72); }
+.shot img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border: var(--line); }
+.shot:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }

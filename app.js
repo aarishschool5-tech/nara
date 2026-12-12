@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.4.0';
 
 /* ---------- Small helpers ---------- */
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -185,20 +185,22 @@ const Photos = {
   open() {
     if (this._db) return Promise.resolve(this._db);
     return new Promise((resolve, reject) => {
-      const req = indexedDB.open('nara', 1);
+      const req = indexedDB.open('nara', 2);
       req.onupgradeneeded = () => {
-        const store = req.result.createObjectStore('photos', { keyPath: 'id' });
-        store.createIndex('uid', 'uid');
+        const db = req.result;
+        for (const name of ['photos', 'products']) {
+          if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'id' }).createIndex('uid', 'uid');
+        }
       };
       req.onsuccess = () => { this._db = req.result; this._db.onversionchange = () => { this._db.close(); this._db = null; }; resolve(this._db); };
       req.onerror = () => reject(req.error);
     });
   },
-  async tx(mode, fn) {
+  async tx(mode, fn, store = 'photos') {
     const db = await this.open();
     return new Promise((resolve, reject) => {
-      const t = db.transaction('photos', mode);
-      const result = fn(t.objectStore('photos'));
+      const t = db.transaction(store, mode);
+      const result = fn(t.objectStore(store));
       t.oncomplete = () => resolve(result && 'result' in result ? result.result : undefined);
       t.onerror = () => reject(t.error);
     });
@@ -210,8 +212,17 @@ const Photos = {
     return (all || []).sort((a, b) => a.date.localeCompare(b.date));
   },
   async clearUser(id) {
-    const all = await this.tx('readonly', (s) => s.index('uid').getAllKeys(id));
-    await this.tx('readwrite', (s) => (all || []).forEach((k) => s.delete(k)));
+    for (const store of ['photos', 'products']) {
+      const all = await this.tx('readonly', (s) => s.index('uid').getAllKeys(id), store);
+      await this.tx('readwrite', (s) => (all || []).forEach((k) => s.delete(k)), store);
+    }
+  },
+  // Product photos (Plus): same database, own store, keyed by product id
+  putProduct(id, blob) { return this.tx('readwrite', (s) => s.put({ id: `${uid()}:${id}`, uid: uid(), blob }), 'products'); },
+  delProduct(id) { return this.tx('readwrite', (s) => s.delete(`${uid()}:${id}`), 'products'); },
+  async productBlobs() {
+    const all = await this.tx('readonly', (s) => s.index('uid').getAll(uid()), 'products');
+    return Object.fromEntries((all || []).map((r) => [r.id.slice(r.id.indexOf(':') + 1), r.blob]));
   },
   deleteAll() {
     if (this._db) { this._db.close(); this._db = null; }
@@ -924,7 +935,7 @@ function viewPrivacy() {
         <li><b>Profile:</b> first name, email, a salted hash of your password (never the password itself), date of birth (only to confirm you are 13+), and optional skin goals.</li>`}
         <li><b>Quiz answers</b> and the skin type result calculated from them.</li>
         <li><b>Optional skin conditions</b>, only if you give separate consent. This is health information.</li>
-        <li><b>Optional daily photos</b>, and your routine check-ins and streaks.</li>
+        <li><b>Optional photos</b>: daily skin photos, and pictures of your own products if you add them, plus your routine check-ins and streaks.</li>
       </ul>
       <h2>Where it is stored</h2>
       ${SB.on
@@ -1247,10 +1258,12 @@ let routineTab = new Date().getHours() < 15 ? 'am' : 'pm';
 function mountRoutine(container, onChange) {
   const p = skinProfile();
   const routine = buildRoutine(p);
+  const imgs = {};
   const draw = () => {
     const today = getChecks()[todayKey()] || [];
-    const steps = routine[routineTab];
+    const steps = routineWithProducts(routine, routineTab);
     const coreDone = isDayDone(today);
+    const thumb = (x) => imgs[x.id] ? `<img class="mine-img" src="${imgs[x.id]}" alt="">` : '<span class="mine-img" aria-hidden="true"></span>';
     container.innerHTML = `
       <div class="tabs" role="tablist" aria-label="Routine time">
         <button class="tab" role="tab" id="tab-am" aria-controls="steps" aria-selected="${routineTab === 'am'}" data-t="am">AM</button>
@@ -1263,14 +1276,28 @@ function mountRoutine(container, onChange) {
             <span class="box" aria-hidden="true"></span>
             <span class="txt">
               <span class="name">${esc(s.name)}${s.core ? ' <span class="tag core">Core</span>' : ''}${s.optional ? ' <span class="tag">Optional</span>' : ''}</span>
-              <span class="why" style="display:block">${esc(s.why)}</span>
-              <span class="prod" style="display:block">${esc(s.prod)}</span>
+              ${s.custom ? '' : `<span class="why" style="display:block">${esc(s.why)}</span>`}
+              ${s.mine.length ? '' : `<span class="prod" style="display:block">${esc(s.prod)}</span>`}
             </span>
-          </label></li>`).join('')}
+          </label>
+          ${s.mine.map((x) => `<div class="mine">${thumb(x)}<span class="grow"><span class="mine-name">${esc(x.name)}</span><span class="mine-sub">${s.custom ? 'Your product · own step' : 'Your product'}</span></span><button class="icon-btn mine-del" data-del="${x.id}" aria-label="Remove ${esc(x.name)} from your routine">×</button></div>`).join('')}
+          </li>`).join('')}
       </ul>
+      <a class="add-product" href="#/add-product/${routineTab}">
+        <span class="add-icon">${ICON.camera}</span>
+        <span class="grow"><b>Add a product</b><span>Snap a photo of what you use</span></span>
+        <span class="arrow" aria-hidden="true">+</span>
+      </a>
       <p class="routine-status ${coreDone ? 'ok' : ''}" role="status">${coreStatus(today)}</p>`;
     $$('.tab', container).forEach((t) => t.addEventListener('click', () => { routineTab = t.dataset.t; draw(); $(`#tab-${routineTab}`, container).focus(); }));
     $$('.tab', container).forEach((t) => t.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { routineTab = routineTab === 'am' ? 'pm' : 'am'; draw(); $(`#tab-${routineTab}`, container).focus(); } }));
+    $$('.mine-del', container).forEach((b) => b.addEventListener('click', async () => {
+      const x = getMyProducts().find((y) => y.id === b.dataset.del);
+      if (!x || !confirm(`Remove ${x.name} from your routine?`)) return;
+      saveMyProducts(getMyProducts().filter((y) => y.id !== x.id));
+      await Photos.delProduct(x.id).catch(() => {});
+      toast(`${x.name} removed.`); draw();
+    }));
     $$('input[type=checkbox]', container).forEach((cb) => cb.addEventListener('change', () => {
       const wasDone = isDayDone(getChecks()[todayKey()]);
       toggleStep(cb.dataset.id, cb.checked);
@@ -1283,6 +1310,21 @@ function mountRoutine(container, onChange) {
     }));
   };
   draw();
+  if (getMyProducts().length) Photos.productBlobs().then((b) => {
+    if (!container.isConnected) return;
+    Object.entries(b).forEach(([id, blob]) => { imgs[id] = blobUrl(blob); });
+    draw();
+  }).catch(() => {});
+}
+
+/* ---- My products (Plus): photos of the user's own products, placed in their routine ---- */
+const getMyProducts = () => U.get('myProducts', []);
+const saveMyProducts = (list) => U.set('myProducts', list);
+function routineWithProducts(routine, slot) {
+  const mine = getMyProducts();
+  const steps = routine[slot].map((st) => ({ ...st, mine: mine.filter((x) => x.step === st.id) }));
+  mine.filter((x) => !x.step && x.slot === slot).forEach((x) => steps.push({ id: `my-${x.id}`, name: x.name, why: 'Your product', custom: true, mine: [x] }));
+  return steps;
 }
 
 function coreStatus(today) {
@@ -1910,6 +1952,7 @@ function viewPlus() {
       <ul class="perks">
         <li><b>Ask Nara</b><span>Questions answered for your skin type and your routine.</span></li>
         <li><b>Unlimited routine analyses</b><span>Re-run it whenever your routine changes.</span></li>
+        <li><b>Your products in your routine</b><span>Snap your bottles and they appear in your routine, ready to check off.</span></li>
         <li><b>Product check</b><span>Find out if a product fits your skin before you buy it.</span></li>
         <li><b>Conflict checker</b><span>Catch ingredients that shouldn't be used together.</span></li>
         <li><b>Streak freeze</b><span>A missed day doesn't have to reset everything.</span></li>
@@ -1921,6 +1964,84 @@ function viewPlus() {
   $('#back').addEventListener('click', (e) => { e.preventDefault(); history.length > 1 ? history.back() : go('#/ask'); });
   const n = $('#notify');
   if (n) n.addEventListener('click', () => { U.set('plusWaitlist', true); n.disabled = true; n.textContent = "You're on the list"; toast("Noted. You'll see Plus here first when it launches."); });
+}
+
+/* ---- Add a product (Plus): photo + name + where it goes in the routine ---- */
+function viewAddProduct(slot) {
+  if (!isPlus()) {
+    render(`
+      <div class="topbar"><a class="icon-btn" href="#/routine" id="back" aria-label="Back">${ICON.back}</a><span class="label">Add a product</span><span style="width:44px"></span></div>
+      <section class="panel out">
+        <span class="out-icon">${ICON.lock}</span>
+        <h1 class="h2">Adding your products is part of Nara Plus</h1>
+        <p class="muted mt2">Snap the bottles you actually use and they appear in your routine with their photo, ready to check off each day.</p>
+        <a class="btn primary block mt3" href="#/plus">See Nara Plus</a>
+        <a class="btn block mt2" href="#/routine" id="notNow">Not now</a>
+      </section>`, { tabbar: 'routine' });
+    const back = (e) => { e.preventDefault(); history.length > 1 ? history.back() : go('#/routine'); };
+    $('#back').addEventListener('click', back); $('#notNow').addEventListener('click', back);
+    return;
+  }
+  const routine = buildRoutine(skinProfile());
+  const other = slot === 'am' ? 'pm' : 'am';
+  const opts = (sl) => routine[sl].map((st) => `<option value="${st.id}">${sl.toUpperCase()} · ${esc(st.name)}</option>`).join('') + `<option value="new:${sl}">${sl.toUpperCase()} · Its own step</option>`;
+  render(`
+    <div class="topbar"><a class="icon-btn" href="#/routine" id="back" aria-label="Back">${ICON.back}</a><span class="label">Add a product</span><span style="width:44px"></span></div>
+    <header class="page-head">
+      <h1 class="h1">Add a product</h1>
+      <p class="sub">It shows up in your routine, ready to check off</p>
+    </header>
+    <form id="addForm" novalidate>
+      <section class="panel">
+        <label class="shot" for="prodIn">
+          <span class="shot-empty">${ICON.camera}<b>Take a photo of the product</b><span>Front label, good light</span></span>
+          <img id="prodPreview" alt="Your product photo" hidden>
+          <input type="file" id="prodIn" accept="image/*" capture="environment" aria-label="Take a photo of the product">
+        </label>
+      </section>
+      <section class="panel">
+        <label class="field"><span class="label">Product name</span>
+          <input class="input mt1" id="prodName" maxlength="60" autocomplete="off" placeholder="e.g. CeraVe Hydrating Cleanser" required></label>
+        <label class="field mt3"><span class="label">Where does it go?</span>
+          <select class="input mt1" id="prodStep">${opts(slot)}${opts(other)}</select></label>
+      </section>
+      <button class="btn primary block mt3" type="submit" id="save">Add to my routine</button>
+    </form>`, { tabbar: 'routine' });
+
+  $('#back').addEventListener('click', (e) => { e.preventDefault(); history.length > 1 ? history.back() : go('#/routine'); });
+  let blob = null;
+  $('#prodIn').addEventListener('change', async (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    try {
+      blob = await compressImage(f);
+      const img = $('#prodPreview');
+      img.src = blobUrl(blob); img.hidden = false;
+      $('.shot-empty').hidden = true;
+      $('#prodName').focus();
+    } catch { toast("That photo couldn't be read. Try another."); }
+  });
+  $('#addForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = $('#prodName').value.trim();
+    if (!blob) return toast('Take a photo of the product first.');
+    if (!name) { $('#prodName').setAttribute('aria-invalid', 'true'); $('#prodName').focus(); return toast('Give the product a name.'); }
+    const where = $('#prodStep').value;
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const isNew = where.startsWith('new:');
+    const item = { id, name, step: isNew ? null : where, slot: isNew ? where.slice(4) : where.slice(0, 2), addedAt: Date.now() };
+    $('#save').disabled = true;
+    try {
+      await Photos.putProduct(id, blob);
+      saveMyProducts([...getMyProducts(), item]);
+      routineTab = item.slot;
+      toast(`${name} added to your routine.`);
+      go('#/routine', true);
+    } catch {
+      $('#save').disabled = false;
+      toast("Couldn't save the photo. Your phone may be low on storage.");
+    }
+  });
 }
 
 /* ---- Settings ---- */
@@ -2154,6 +2275,7 @@ function route() {
   if (path === '/profile') return viewProfile();
   if (path === '/ask') return viewAsk();
   if (path === '/plus') return viewPlus();
+  if ((m = path.match(/^\/add-product\/(am|pm)$/))) return viewAddProduct(m[1]);
   if (path === '/analysis') return viewAnalysis(token);
   if (path === '/analysis/last') return viewAnalysis(token, { last: true });
   if (path === '/settings') return viewSettings();
