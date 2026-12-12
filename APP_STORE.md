@@ -20,11 +20,11 @@ RevenueCat tells Supabase who has Plus (through the `revenuecat-webhook` functio
 2. **A Mac with Xcode** (free from the Mac App Store). If you don't have a Mac, a cloud build service such as Codemagic can build and upload the app for you.
 3. **RevenueCat** — app.revenuecat.com, free until you earn $2,500 a month.
 4. **Stripe** — stripe.com, only needed for selling Plus on the website.
-5. **A support email** that you check, such as a free Gmail just for Nara. Apple and the privacy policy require a way to contact you.
+5. **Support email:** `naraskin.app@gmail.com` (already shown on the Support, Privacy and Terms pages). Check it every few days.
 
 ## Part 2 · Decide two names
 
-- **Bundle ID:** a permanent, unique ID for the app, written backwards like a web address, for example `com.yourname.nara`. It can never change after you create the app. Put it in `capacitor.config.json` in place of `com.example.nara`.
+- **Bundle ID:** `com.aarishsharma.nara` (already set in the project). It can never change after you create the app.
 - **App Store name:** "Nara" may already be taken; Apple will tell you when you create the app. Alternatives: "Nara Skin", "Nara: Skin Routine".
 
 ## Part 3 · App Store Connect
@@ -76,7 +76,7 @@ RevenueCat tells Supabase who has Plus (through the `revenuecat-webhook` functio
    - **Edge Functions → Secrets**, add:
      - `APNS_KEY_ID` = the Key ID from Part 3, step 7
      - `APNS_TEAM_ID` = your Team ID
-     - `APNS_BUNDLE_ID` = your bundle ID, for example `com.yourname.nara`
+     - `APNS_BUNDLE_ID` = `com.aarishsharma.nara`
      - `APNS_PRIVATE_KEY` = the whole contents of the `.p8` file, including the `-----BEGIN PRIVATE KEY-----` and `-----END PRIVATE KEY-----` lines. Open it in TextEdit to copy it.
    - **Edge Functions → send-reminders → Code:** paste in the new `supabase/functions/send-reminders/index.ts` and **Deploy** (Verify JWT stays off).
    - Test from the iPhone app: **Settings → Reminders**, turn them on, then **Send a test reminder**.

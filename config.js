@@ -24,7 +24,7 @@ window.NARA_CONFIG = {
   DEV_TOOLS: true,
 
   // Shown on the Support, Privacy and Terms pages. Required before App Store submission.
-  SUPPORT_EMAIL: '',
+  SUPPORT_EMAIL: 'naraskin.app@gmail.com',
 
   // Where the website lives. The iPhone app opens Terms, Privacy and Support from here.
   SITE_URL: 'https://aarishschool5-tech.github.io/nara/',
