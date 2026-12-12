@@ -77,6 +77,7 @@ Dashboard menu names occasionally move. If something isn't exactly where describ
     - Open the site, create an account, and check **Authentication → Users** in Supabase: your user is there.
     - **Reminders on iPhone:** they work only after **Add to Home Screen** on iOS 16.4 or later. Open Nara from the home-screen icon, then turn them on. On Android Chrome and desktop browsers they work straight from the site.
     - In Nara: **Settings → Reminders → Routine reminders**, allow notifications, and set the morning time 2–3 minutes from now. Within about 15 minutes you should get "Good morning". Reminders are sent up to 2 hours late if the scheduler was busy, never early, and at most once a day per slot.
+    - Quickest check: **Settings → Reminders → Send a test reminder** sends a real notification to your own devices straight away.
     - Check **Edge Functions → send-reminders → Logs** to see each run's result (`checked`, `sent`, `removed`, `failed`).
 
 ## Troubleshooting

@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.1.1';
+const APP_VERSION = '1.2.0';
 
 /* ---------- Small helpers ---------- */
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -169,6 +169,7 @@ const Push = {
     }
     await sub.unsubscribe();
   },
+  async test() { return SB.req('/functions/v1/send-reminders', { token: await SB.token(), body: { test: true } }); },
   /* Once a day: refresh the time zone and re-create the subscription if the browser dropped it. */
   async sync() {
     const p = this.prefs();
@@ -243,25 +244,43 @@ async function compressImage(file) {
    Content
    ========================================================================== */
 const TYPES = ['Oily', 'Dry', 'Combination', 'Normal', 'Sensitive'];
+/* Diagnostic questions (1, 2, 3, 5, 6, 8, 9) identify the skin type; habit questions (4, 7, 10, 11)
+ * hold up a mirror. Firm and honest, never shaming, and no medical claims. */
+const QUIZ_VERSION = 2;
 const QUESTIONS = [
-  { q: 'Wash your face, wait 30 minutes without applying anything. How does it feel?', r: 'Most people have never actually let their skin speak for itself.',
-    o: [['Tight and dry', { Dry: 2 }], ['Shiny all over', { Oily: 2 }], ['Shiny only in my T-zone', { Combination: 2 }], ['Comfortable', { Normal: 2 }], ['Itchy or red', { Sensitive: 2 }]] },
-  { q: 'By midday, what does your forehead look like?', r: 'Your skin is reacting to your day, whether you notice it or not.',
-    o: [['Matte or flaky', { Dry: 2 }], ['Noticeably oily', { Oily: 2 }], ['Oily forehead, dry cheeks', { Combination: 2 }], ['About the same as morning', { Normal: 2 }]] },
-  { q: 'How often do you go to bed without washing your face?', r: 'A full day of oil, sweat and pollution can settle into your pores overnight.',
-    o: [['Never', { Normal: 1 }], ['Sometimes', {}], ['Often', { Oily: 1 }], ["I'm not sure", {}]] },
-  { q: 'When you try a new product, how does your skin react?', r: 'Reactions are information. Most of us just stop noticing them.',
-    o: [['No reaction', { Normal: 1 }], ['Sometimes stings or reddens', { Sensitive: 2 }], ['Often breaks out', { Oily: 1 }], ['I usually stick to one thing', {}]] },
-  { q: 'How visible are your pores, especially around your nose?', r: 'Look closely in daylight. It may be the first time in a while.',
-    o: [['Barely', { Dry: 1, Normal: 1 }], ['Visible in the T-zone', { Combination: 1 }], ['Large across my face', { Oily: 1 }]] },
-  { q: "How often do you wear sunscreen, even on cloudy days?", r: 'Daily sun exposure adds up quietly over years.',
-    o: [['Every day', {}], ["Only when it's sunny", {}], ['Rarely', {}], ['Never', {}]] },
-  { q: 'How many hours do you usually sleep, and how much water do you drink?', r: 'Skin does much of its repair work while you sleep.',
-    o: [['7+ hours and plenty of water', { Normal: 1 }], ['Somewhere in between', {}], ['Under 6 hours and little water', { Dry: 1 }]] },
-  { q: 'Do you see flaking, rough patches, or dullness?', r: 'Texture changes slowly, which is why it is easy to stop seeing it.',
-    o: [['Often', { Dry: 2 }], ['Sometimes', { Combination: 1 }], ['Rarely', { Normal: 1 }]] },
-  { q: 'How often do you touch your face or rest it on your hands or phone?', r: 'Hands and phone screens are among the dirtiest things we touch all day.',
-    o: [['Constantly', { Oily: 1 }], ['Sometimes', {}], ['Rarely', {}]] },
+  { q: 'Be honest: when did you last see your skin with nothing on it? Wash your face, wait 30 minutes, apply nothing. How does it feel?',
+    r: 'Most people cover their skin before it ever gets a say. You may not actually know what yours is doing.',
+    o: [['Tight and dry', { Dry: 2 }], ['Shiny all over', { Oily: 2 }], ['Shiny only on my forehead and nose', { Combination: 2 }], ['Comfortable, nothing to report', { Normal: 2 }], ['Itchy, stinging or red', { Sensitive: 2 }]] },
+  { q: 'Around midday, press a tissue to your forehead, nose and cheeks. What would it pick up?',
+    r: "Whatever ends up on that tissue has been sitting on your face all morning.",
+    o: [['Oil from everywhere it touched', { Oily: 2 }], ['Oil from my forehead and nose only', { Combination: 2 }], ['Nothing, maybe a few dry flakes', { Dry: 2 }], ['Barely a trace', { Normal: 2 }]] },
+  { q: 'Now your cheeks, by the end of the day. How do they really feel?',
+    r: 'Your cheeks and forehead often want completely different things. Most routines treat them exactly the same.',
+    o: [['Tight, rough or flaky', { Dry: 1, Combination: 1 }], ['Shiny, like the rest of my face', { Oily: 1 }], ['Comfortable', { Normal: 1 }], ['Warm, red or irritated', { Sensitive: 1 }]] },
+  { q: 'How many nights a week do you go to bed without washing your face?',
+    r: "Everything your skin collected today (oil, sweat, sunscreen, city air) ends up on your pillow tonight if you don't.",
+    o: [['None. Every night, without fail', { Normal: 1 }], ['One or two', {}], ['Three or more', { Oily: 1 }], ["Honestly, I don't keep track", {}]] },
+  { q: 'Lean into a mirror in daylight. How visible are your pores, especially around your nose?',
+    r: 'Daylight is less forgiving than bathroom lighting. That is exactly why it is worth looking.',
+    o: [['Barely visible', { Dry: 1, Normal: 1 }], ['Visible on my nose and forehead', { Combination: 1 }], ['Large across most of my face', { Oily: 1 }]] },
+  { q: 'Think about the last new product you tried. What did your skin do?',
+    r: "If you've been brushing off a reaction, your skin has been telling you something for a while.",
+    o: [['Nothing at all', { Normal: 1 }], ['Stung, burned or went red', { Sensitive: 2 }], ['Broke out within a week or two', { Oily: 1 }], ["I haven't tried anything new in ages", {}]] },
+  { q: 'Did you put on sunscreen today?',
+    r: "UV reaches you through clouds and windows. Sun exposure is one of the biggest drivers of visible skin aging, and it adds up quietly over years of “it’s only cloudy” days.",
+    o: [['Yes, I wear it every day', {}], ['Only because it was sunny', {}], ['No, not today', {}], ["I don't own any", {}]] },
+  { q: 'How does your skin react to hot showers, wind, cold air or heat?',
+    r: "Small reactions you've learned to live with still count.",
+    o: [['It barely notices', { Normal: 1 }], ['Feels tight and dry afterwards', { Dry: 1 }], ['Flushes, stings or itches', { Sensitive: 2 }], ['Gets shinier and oilier', { Oily: 1 }]] },
+  { q: 'Run your fingertips across your cheeks and around your nose. What do you feel?',
+    r: 'Texture builds so slowly that most people stop seeing it. Your fingertips have not stopped noticing.',
+    o: [['Rough or flaky patches', { Dry: 2 }], ['Smooth in some places, rough in others', { Combination: 1, Dry: 1 }], ['Smooth, a little slick', { Oily: 1 }], ['Smooth and even', { Normal: 1 }]] },
+  { q: 'Last night: how long did you sleep, and how much water did you drink yesterday?',
+    r: 'Your skin does much of its repair work overnight. Short nights and too little water tend to show.',
+    o: [['7+ hours and plenty of water', { Normal: 1 }], ['Somewhere in between', {}], ['Under 6 hours, and barely any water', { Dry: 1 }]] },
+  { q: 'How often do your hands, or your phone, end up on your face?',
+    r: 'Your phone goes everywhere you do: the bathroom, the bus, the table. Then it goes against your cheek.',
+    o: [['Constantly. I rest my face on my hands', { Oily: 1 }], ['Sometimes', {}], ["Rarely. I'm careful about it", {}]] },
 ];
 const TOTAL_Q = QUESTIONS.length + 1; // + optional conditions question
 
@@ -423,6 +442,12 @@ const CORE_STEPS = ['am-cleanse', 'am-moisturize', 'am-spf'];
    Quiz state & scoring
    ========================================================================== */
 const getAnswers = () => U.get('answers', {});
+/* The questions changed in 1.2.0: answers to the old set no longer line up, so they are cleared once. */
+function migrateQuiz() {
+  if (!uid() || U.get('quizVersion') === QUIZ_VERSION) return;
+  if (U.get('answers') || U.get('results')) { U.del('answers'); U.del('results'); U.del('q10'); U.del('quizPos'); }
+  U.set('quizVersion', QUIZ_VERSION);
+}
 function firstUnanswered() {
   const a = getAnswers();
   for (let i = 1; i <= QUESTIONS.length; i++) if (a[i] === undefined) return i;
@@ -535,12 +560,12 @@ function buildRoutine(p) {
 function habitNotes() {
   const a = getAnswers();
   const out = [];
-  if (a[3] === 1 || a[3] === 2) out.push(['Evening cleansing', 'A day of oil, sunscreen and pollution sits on your skin overnight. A 60-second cleanse is the easiest upgrade there is.']);
-  if (a[3] === 3) out.push(['Evening cleansing', "Not sure how often you skip it? Tonight, just notice. Awareness is the first step."]);
-  if (a[6] !== undefined && a[6] !== 0) out.push(['Daily SPF', 'UV reaches skin through clouds and windows. A daily sunscreen is the most researched way to protect skin long-term.']);
-  if (a[7] === 1 || a[7] === 2) out.push(['Rest and water', 'Skin repairs overnight. Even small gains in sleep and water tend to show.']);
-  if (a[9] === 0 || a[9] === 1) out.push(['Hands and phone', 'Wipe your phone screen weekly, and notice when your hand drifts to your face.']);
-  if (a[4] === 3) out.push(['Your products', 'Sticking to one product is not wrong, but your skin changes. It is worth checking it still suits you.']);
+  if (a[4] === 1 || a[4] === 2) out.push(['Evening cleansing', "Going to bed without washing leaves a full day of oil, sunscreen and pollution on your skin until morning. Sixty seconds tonight is the easiest upgrade you'll ever make."]);
+  if (a[4] === 3) out.push(['Evening cleansing', "If you aren't keeping track, it's probably happening more than you think. Tonight, notice."]);
+  if (a[7] !== undefined && a[7] !== 0) out.push(['Daily SPF', 'Sunscreen only works on the days you wear it. Put it next to your toothbrush so it stops being a decision.']);
+  if (a[10] === 1 || a[10] === 2) out.push(['Rest and water', 'No product makes up for short nights. Even an extra hour of sleep and a glass of water tend to show.']);
+  if (a[11] === 0 || a[11] === 1) out.push(['Hands and phone', 'Wipe your phone screen tonight, and every week after. Then catch yourself the next time your hand drifts to your face.']);
+  if (a[6] === 3) out.push(['Your products', "Skin changes with age, seasons and stress. If you've used the same thing for years, check it still suits the skin you have now."]);
   return out;
 }
 
@@ -587,6 +612,7 @@ const ICON = {
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9.5 21v-6h5v6"/></svg>',
   routine: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17"/><path d="M8 12.5l2.5 2.5L16 9"/></svg>',
   progress: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="7" width="18" height="13"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8.5 7l1.5-3h4l1.5 3"/></svg>',
+  learn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 5.5c3-1.2 6-1.2 9 .6v14c-3-1.8-6-1.8-9-.6z"/><path d="M21 5.5c-3-1.2-6-1.2-9 .6v14c3-1.8 6-1.8 9-.6z"/></svg>',
   profile: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.4-4 4.4-6 8-6s6.6 2 8 6"/></svg>',
   settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 6h11M18 6h3M3 12h4M11 12h10M3 18h13M20 18h1"/><rect x="14" y="4" width="4" height="4"/><rect x="7" y="10" width="4" height="4"/><rect x="16" y="16" width="4" height="4"/></svg>',
   camera: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="7" width="18" height="13"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8.5 7l1.5-3h4l1.5 3"/></svg>',
@@ -612,7 +638,7 @@ function render(html, { tabbar = null, full = false } = {}) {
   m.innerHTML = full ? html : `<div class="screen">${html}</div>`;
   const nav = $('#tabbar');
   if (tabbar) {
-    const items = [['home', 'Home'], ['routine', 'Routine'], ['progress', 'Progress'], ['profile', 'Profile']];
+    const items = [['home', 'Home'], ['routine', 'Routine'], ['learn', 'Learn'], ['progress', 'Progress'], ['profile', 'Profile']];
     nav.innerHTML = `<ul>${items.map(([k, l]) => `<li><a href="#/${k}" ${tabbar === k ? 'aria-current="page"' : ''}>${ICON[k]}<span>${l}</span></a></li>`).join('')}</ul>`;
     nav.hidden = false;
   } else { nav.hidden = true; nav.innerHTML = ''; }
@@ -968,8 +994,8 @@ function viewChoice() {
   render(`
     <section class="choice">
       <p class="label">Before we begin</p>
-      <h1 class="display mt2">Ten questions.<br>Two minutes.<br><span class="italic">A clearer picture.</span></h1>
-      <p class="lede mt3">Answer honestly; there are no wrong answers. You can skip any question, and everything saves as you go.</p>
+      <h1 class="display mt2">Twelve questions.<br>Two minutes.<br><span class="italic">A clearer picture.</span></h1>
+      <p class="lede mt3">Answer honestly, not how you wish things were. Your results are only as good as your answers. You can skip any question, and everything saves as you go.</p>
       <div class="stack mt6">
         <a class="btn primary block" href="#/quiz/${firstUnanswered()}">${started ? 'Continue the quiz' : 'Begin the quiz'}</a>
         <a class="btn block" href="#/home">Skip — explore Nara</a>
@@ -1135,8 +1161,78 @@ function viewResults() {
     </section>` : ''}
 
     <div class="section">
-      <a class="btn primary block" href="#/home">Go to my dashboard</a>
+      <a class="btn primary block" href="#/home" id="toDash">Go to my dashboard</a>
     </div>`);
+  bindToDashboard();
+}
+
+function bindToDashboard() {
+  const a = $('#toDash');
+  if (a) a.addEventListener('click', (e) => { if (nudgeMode()) { e.preventDefault(); go('#/nudge'); } });
+}
+
+/* ---- Reminder prompt, shown once right after the first quiz ---- */
+const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+function nudgeMode() {
+  if (U.get('nudgeShown') || !SB.on || !CFG.VAPID_PUBLIC_KEY) return null;
+  if (Push.supported()) return Notification.permission !== 'denied' && !Push.prefs().enabled ? 'ask' : null;
+  return isIOS() && !isStandalone() ? 'ios' : null;
+}
+function viewNudge() {
+  const mode = nudgeMode();
+  U.set('nudgeShown', true);
+  if (!mode) return go('#/home', true);
+  if (mode === 'ios') {
+    render(`
+      <section class="choice">
+        <p class="label">One more thing</p>
+        <h1 class="display mt2">Knowing isn't<br><span class="italic">doing.</span></h1>
+        <p class="lede mt3">You know your skin type now. What changes your skin is the routine you actually keep. Nara can nudge you each morning and evening.</p>
+        <div class="card quiet mt4">
+          <p class="label ink">To get reminders on iPhone</p>
+          <ol class="small mt1" style="padding-left:18px;margin-bottom:0">
+            <li>Tap <b>Share</b> in Safari, then <b>Add to Home Screen</b>.</li>
+            <li>Open Nara from the new icon on your Home Screen.</li>
+            <li>Go to <b>Routine</b> and turn on reminders.</li>
+          </ol>
+        </div>
+        <a class="btn primary block mt6" href="#/home">Got it</a>
+      </section>`);
+    return;
+  }
+  const p = Push.prefs();
+  render(`
+    <section class="choice">
+      <p class="label">One more thing</p>
+      <h1 class="display mt2">Knowing isn't<br><span class="italic">doing.</span></h1>
+      <p class="lede mt3">You know your skin type now. What actually changes your skin is the routine you keep, every day. Let Nara nudge you so it doesn't slip.</p>
+      <div class="card quiet mt4">
+        <div class="row between">
+          <label class="check grow"><input type="checkbox" id="amOn" ${p.amOn ? 'checked' : ''}><span class="box" aria-hidden="true"></span><span>Morning</span></label>
+          <input class="input" type="time" id="amTime" value="${esc(p.am)}" aria-label="Morning reminder time" style="width:168px;padding:0 12px">
+        </div>
+        <div class="row between mt1">
+          <label class="check grow"><input type="checkbox" id="pmOn" ${p.pmOn ? 'checked' : ''}><span class="box" aria-hidden="true"></span><span>Evening</span></label>
+          <input class="input" type="time" id="pmTime" value="${esc(p.pm)}" aria-label="Evening reminder time" style="width:168px;padding:0 12px">
+        </div>
+        <p class="small muted mt2">Messages never include personal or health details. Change or turn them off any time in Routine.</p>
+      </div>
+      <div class="stack mt4">
+        <button class="btn primary block" id="yes">Turn on reminders</button>
+        <a class="btn block" href="#/home" id="no">Not now</a>
+      </div>
+    </section>`);
+  $('#no').addEventListener('click', (e) => { e.preventDefault(); go('#/home', true); });
+  $('#yes').addEventListener('click', async (e) => {
+    const btn = e.currentTarget; btn.disabled = true; btn.textContent = 'Turning on…';
+    const prefs = { enabled: true, amOn: $('#amOn').checked, am: $('#amTime').value || '08:00', pmOn: $('#pmOn').checked, pm: $('#pmTime').value || '21:30' };
+    try { await Push.enable(prefs); toast('Reminders on. See you tomorrow morning.'); go('#/home', true); }
+    catch (err) {
+      btn.disabled = false; btn.textContent = 'Turn on reminders';
+      toast(err instanceof TypeError ? "Couldn't reach the server. You can turn reminders on later in Routine." : err.message);
+    }
+  });
 }
 
 /* ---- Shared: routine block ---- */
@@ -1282,6 +1378,22 @@ function bindCapture(onSaved) {
   });
 }
 
+const productUrl = (x) => `https://www.amazon.com/s?k=${encodeURIComponent(x.name)}`;
+/* Illustrated packshot drawn per category. A product can instead set `image` (a file in /images) to show a real photo. */
+function productArt(x) {
+  if (x.image) return `<img class="pack-img" src="${esc(x.image)}" alt="${esc(x.name)}" loading="lazy">`;
+  const brand = esc((x.brand || x.name.split(' ').slice(0, x.name.startsWith('The ') || x.name.startsWith('La ') ? 2 : 1).join(' ')).toUpperCase());
+  const ink = '#1C1C1C', egg = '#F0EAD6', acc = 'var(--accent)';
+  const text = (y, size = 9) => `<text x="60" y="${y}" text-anchor="middle" font-family="Inter, sans-serif" font-size="${size}" font-weight="600" letter-spacing="1.6" fill="${ink}">${brand.length > 14 ? brand.slice(0, 13) + '…' : brand}</text>`;
+  const shapes = {
+    Cleanser: `<rect x="38" y="20" width="44" height="98" fill="${egg}" stroke="${ink}"/><rect x="44" y="118" width="32" height="14" fill="${ink}"/><line x1="38" y1="34" x2="82" y2="34" stroke="${ink}"/>${text(78)}<rect x="52" y="88" width="16" height="2" fill="${acc}"/>`,
+    Serum: `<rect x="40" y="48" width="40" height="84" fill="${egg}" stroke="${ink}"/><rect x="50" y="30" width="20" height="18" fill="${ink}"/><rect x="56" y="12" width="8" height="18" fill="${ink}"/>${text(94)}<rect x="52" y="104" width="16" height="2" fill="${acc}"/>`,
+    Moisturizer: `<rect x="26" y="58" width="68" height="16" fill="${ink}"/><rect x="28" y="74" width="64" height="58" fill="${egg}" stroke="${ink}"/>${text(104)}<rect x="52" y="114" width="16" height="2" fill="${acc}"/>`,
+    SPF: `<rect x="36" y="14" width="48" height="22" fill="${ink}"/><rect x="34" y="36" width="52" height="96" fill="${egg}" stroke="${ink}"/>${text(78)}<text x="60" y="100" text-anchor="middle" font-family="Cormorant Garamond, serif" font-size="18" fill="${acc}">SPF</text>`,
+    Treatment: `<rect x="40" y="42" width="40" height="90" fill="${egg}" stroke="${ink}"/><rect x="48" y="16" width="24" height="26" fill="${ink}"/>${text(90)}<rect x="52" y="100" width="16" height="2" fill="${acc}"/>`,
+  };
+  return `<svg class="pack" viewBox="0 0 120 140" role="img" aria-label="Illustration of ${esc(x.name)}">${shapes[x.category] || shapes.Treatment}</svg>`;
+}
 function productsSection(p) {
   const exclude = excludedFlags(p);
   const list = (window.NARA_PRODUCTS[p.type] || []).filter((x) => !x.flags.some((f) => exclude.has(f)));
@@ -1294,13 +1406,15 @@ function productsSection(p) {
       <div class="products" role="list">
         ${list.map((x) => `
           <article class="product" role="listitem">
+            <a class="pack-link" href="${productUrl(x)}" target="_blank" rel="noopener noreferrer" tabindex="-1" aria-hidden="true">${productArt(x)}</a>
             <span class="cat">${esc(x.category)}</span>
             <h3>${esc(x.name)}</h3>
             <p class="ing">${x.ingredients.map(esc).join(' · ')}</p>
             <p class="why">${esc(x.why)}</p>
+            <a class="shop" href="${productUrl(x)}" target="_blank" rel="noopener noreferrer">View on Amazon <span aria-hidden="true">↗</span><span class="visually-hidden"> (${esc(x.name)}, opens in a new tab)</span></a>
           </article>`).join('')}
       </div>
-      <p class="small muted mt1">Formulas change; always check the current label and patch test.</p>
+      <p class="small muted mt1">Links open an Amazon search in a new tab. Nara earns nothing from them and shares nothing with Amazon. Formulas change; always check the current label and patch test.</p>
     </section>`;
 }
 
@@ -1326,7 +1440,7 @@ async function viewHome(token) {
 
     ${!p.personalized ? `
     <a class="banner mt3" href="#/quiz/${firstUnanswered()}">
-      <span><strong>Finish your skin quiz to personalize your routine</strong><br><span class="small muted">${Object.keys(getAnswers()).length ? `Pick up at question ${firstUnanswered()} of ${TOTAL_Q}.` : 'Ten questions, two minutes.'}</span></span>
+      <span><strong>Finish your skin quiz to personalize your routine</strong><br><span class="small muted">${Object.keys(getAnswers()).length ? `Pick up at question ${firstUnanswered()} of ${TOTAL_Q}.` : 'Twelve questions, two minutes.'}</span></span>
       <span class="arrow" aria-hidden="true">→</span>
     </a>` : `<p class="label mt2">Skin type · <span class="accent">${esc(p.label)}</span></p>`}
 
@@ -1362,6 +1476,10 @@ function viewRoutine() {
     <h1 class="h1 mt1">Your routine</h1>
     ${!p.personalized ? `<a class="banner mt3" href="#/quiz/${firstUnanswered()}"><span><strong>Finish your skin quiz to personalize your routine</strong></span><span class="arrow" aria-hidden="true">→</span></a>` : ''}
     <div id="routine" class="mt3"></div>
+    <section class="section" id="reminders">
+      <div class="section-head"><h2 class="h2">Reminders</h2></div>
+      ${reminderBody()}
+    </section>
     <section class="section">
       <div class="section-head"><h2 class="h2">How to approach your care</h2></div>
       <ol class="principles">${info.principles.map(([a, b], i) => `<li><span class="n">${pad(i + 1)}</span><span><b>${esc(a)}</b>${esc(b)}</span></li>`).join('')}</ol>
@@ -1378,6 +1496,66 @@ function viewRoutine() {
       </ol>
     </section>`, { tabbar: 'routine' });
   mountRoutine($('#routine'));
+  bindReminders();
+}
+
+/* ---- Learn ---- */
+const LEARN_TABS = [['research', 'Research'], ['habits', 'Habits'], ['ingredients', 'Ingredients']];
+function viewLearn(section) {
+  const L = window.NARA_LEARN;
+  const sec = LEARN_TABS.some(([k]) => k === section) ? section : 'research';
+  const p = skinProfile();
+  const forYou = (t) => p.personalized && Array.isArray(t) && t.includes(p.type);
+  let body = '';
+  if (sec === 'research') {
+    body = `
+      <p class="lede">Real studies, in plain language. Each one lists where it was published, so you can look it up.</p>
+      <div class="accs mt3">${L.research.map((r) => `
+        <details class="acc">
+          <summary><span><span class="acc-title">${esc(r.title)}</span><span class="acc-meta">${esc(r.source)}</span></span></summary>
+          <div class="acc-body"><p>${esc(r.summary)}</p><p class="note mt2">${esc(r.takeaway)}</p></div>
+        </details>`).join('')}
+      </div>`;
+  } else if (sec === 'habits') {
+    body = `
+      <p class="lede">Skin care doesn't stop at the bathroom sink. These everyday habits show up on your face, for better or worse.</p>
+      <div class="accs mt3">${L.habits.map((h) => `
+        <details class="acc">
+          <summary><span><span class="acc-title">${esc(h.title)}</span></span></summary>
+          <div class="acc-body"><p class="label ink">Why it matters</p><p class="mt1">${esc(h.why)}</p><p class="label ink mt2">Do this</p><p class="mt1">${esc(h.doThis)}</p></div>
+        </details>`).join('')}
+      </div>`;
+  } else {
+    body = `
+      <p class="lede">What's actually in the bottle, down to the molecule, and how it changes your skin.</p>
+      <div class="card quiet mt3">
+        <p class="label ink">The basics</p>
+        <ul class="basics">${L.basics.map(([a, b]) => `<li><b>${esc(a)}</b> ${esc(b)}</li>`).join('')}</ul>
+      </div>
+      <div class="accs mt3">${L.ingredients.map((i) => `
+        <details class="acc">
+          <summary><span>
+            <span class="acc-title">${esc(i.name)}${forYou(i.types) ? ' <span class="tag core">For your skin</span>' : ''}</span>
+            <span class="acc-meta">${esc(i.kind)}${i.aka ? ` · ${esc(i.aka)}` : ''}</span>
+          </span></summary>
+          <div class="acc-body">
+            <p class="label ink">The molecule</p><p class="mt1">${esc(i.chem)}</p>
+            <p class="label ink mt2">How it works</p><p class="mt1">${esc(i.how)}</p>
+            <p class="label ink mt2">Watch out</p><p class="mt1">${esc(i.caution)}</p>
+          </div>
+        </details>`).join('')}
+      </div>`;
+  }
+  render(`
+    <div class="topbar"><span class="wordmark sm" aria-hidden="true">NARA</span><a class="icon-btn" href="#/settings" aria-label="Settings">${ICON.settings}</a></div>
+    <p class="label">Learn</p>
+    <h1 class="h1 mt1">The science of your skin</h1>
+    <nav class="seg mt3" aria-label="Learn sections">
+      ${LEARN_TABS.map(([k, l]) => `<a href="#/learn/${k}" ${k === sec ? 'aria-current="page"' : ''}>${l}</a>`).join('')}
+    </nav>
+    <div class="mt4">${body}</div>
+    <p class="small muted mt4">General education, not medical advice. Last reviewed ${esc(L.reviewed)}.</p>`, { tabbar: 'learn' });
+  $$('.seg a').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); go(a.getAttribute('href'), true); }));
 }
 
 /* ---- Progress (photos) ---- */
@@ -1484,7 +1662,7 @@ function viewSettings() {
 
     <section class="section" id="reminders">
       <div class="section-head"><h2 class="h3">Reminders</h2></div>
-      ${reminderBody()}
+      ${reminderBody({ test: true })}
     </section>
 
     <section class="section">
@@ -1558,9 +1736,9 @@ function viewSettings() {
   $('#logout').addEventListener('click', logout);
 }
 
-function reminderBody() {
+function reminderBody(opts = {}) {
   if (!Push.supported()) return `<p class="small muted">This browser can't show notifications. On iPhone, add Nara to your Home Screen first (iOS 16.4 or later), then open it from there.</p>`;
-  if (!Push.available()) return `<p class="small muted">Reminders switch on once Nara's Supabase project and push keys are set up (see SUPABASE_SETUP.md).</p>`;
+  if (!Push.available()) return `<p class="small muted">Reminders aren't available in this version of Nara yet.</p>`;
   const p = Push.prefs();
   const blocked = Notification.permission === 'denied';
   return `
@@ -1577,7 +1755,11 @@ function reminderBody() {
         <input class="input" type="time" id="pmTime" value="${esc(p.pm)}" aria-label="Evening reminder time" style="width:168px;padding:0 12px">
       </div>
       <p class="small muted mt2">Times follow this device's time zone.</p>
-    </div>`;
+    </div>
+    ${opts.test ? `<div id="remTestWrap" ${p.enabled ? '' : 'hidden'}>
+      <button class="btn block sm mt2" id="remTest">Send a test reminder</button>
+      <p class="small muted mt1">Sends a real notification to your devices right now, to check everything works.</p>
+    </div>` : ''}`;
 }
 
 function bindReminders() {
@@ -1596,6 +1778,23 @@ function bindReminders() {
     }
     on.disabled = false;
     times.hidden = !on.checked;
+    const tw = $('#remTestWrap'); if (tw) tw.hidden = !on.checked;
+  });
+  const testBtn = $('#remTest');
+  if (testBtn) testBtn.addEventListener('click', async () => {
+    testBtn.disabled = true; testBtn.textContent = 'Sending…';
+    try {
+      const r = await Push.test();
+      if (!r || r.test !== true) toast('Your send-reminders function needs updating for tests. Paste in the latest index.ts and deploy.');
+      else if (!r.devices) toast('No devices with reminders on. Turn reminders off and on again, then retry.');
+      else if (r.sent) toast(`Test sent to ${r.sent} device${r.sent === 1 ? '' : 's'}. It should arrive within seconds.`);
+      else toast('The push service refused it. Check VAPID_PRIVATE_KEY matches the public key in config.js.');
+    } catch (e) {
+      toast(e instanceof TypeError ? "Couldn't reach the send-reminders function. Is it deployed?"
+        : e.status === 401 ? 'The function refused the test. Paste in the latest index.ts, deploy, and keep Verify JWT off.'
+        : e.status === 404 ? 'No send-reminders function found. Deploy it first.' : e.message);
+    }
+    testBtn.disabled = false; testBtn.textContent = 'Send a test reminder';
   });
   let t;
   times.addEventListener('change', () => {
@@ -1630,6 +1829,7 @@ function route() {
   const path = (location.hash.replace(/^#/, '') || '/').replace(/\/+$/, '') || '/';
   if (uid() && !isLoggedIn()) LS.del('session');
   const logged = isLoggedIn();
+  if (logged) migrateQuiz();
 
   if (!logged && !PUBLIC.has(path)) return go('#/', true);
   if (logged && (path === '/' || path === '/signup' || path === '/login')) {
@@ -1646,8 +1846,11 @@ function route() {
   if ((m = path.match(/^\/quiz\/(\d+)$/))) return viewQuiz(Number(m[1]));
   if (path === '/quiz') return go(`#/quiz/${firstUnanswered()}`, true);
   if (path === '/results') return viewResults();
+  if (path === '/nudge') return viewNudge();
   if (path === '/home') return viewHome(token);
   if (path === '/routine') return viewRoutine();
+  if (path === '/learn') return viewLearn('research');
+  if ((m = path.match(/^\/learn\/([a-z]+)$/))) return viewLearn(m[1]);
   if (path === '/progress') return viewProgress(token);
   if ((m = path.match(/^\/compare\/(\d{4}-\d{2}-\d{2})$/))) return viewCompare(m[1], token);
   if (path === '/profile') return viewProfile();

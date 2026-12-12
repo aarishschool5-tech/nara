@@ -13,6 +13,7 @@ const SHELL = [
   './app.js',
   './products.js',
   './config.js',
+  './learn.js',
   './manifest.webmanifest',
   './fonts/cormorant.woff2',
   './fonts/cormorant-italic.woff2',

@@ -13,7 +13,8 @@ index.html             App shell (strict Content-Security-Policy: same-origin on
 styles.css             All styles. The accent color is defined once as --accent
 app.js                 Router, auth, quiz, results, dashboard, photos, reminders, settings. APP_VERSION lives here
 config.js              Your Supabase URL, publishable key and VAPID public key (all public values)
-products.js            Example products per skin type (not sponsored)
+products.js            Example products per skin type (not sponsored). Add `image` to show a real photo
+learn.js               Learn tab content: research, habits and ingredients
 manifest.webmanifest   PWA manifest
 sw.js                  Service worker (network-first, self-updating)
 icons/                 App icons ("N" monogram)
