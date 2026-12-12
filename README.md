@@ -79,3 +79,12 @@ Then open `http://localhost:8080/`.
 - Quiz results, photos and check-ins live on the device where they were made. Logging in on a new phone restores the account, but not that history.
 
 Nara is not a medical service. For diagnosed conditions, follow your dermatologist's advice.
+
+## iPhone app and Nara Plus
+
+Nara is also packaged as an iPhone app with Capacitor, and sells the Nara Plus subscription through RevenueCat (Apple in-app purchase in the app, Stripe on the website). The full checklist, from Apple Developer account to submission, is in **[APP_STORE.md](APP_STORE.md)**.
+
+- `npm run build` copies the web app into `www/` with the testing tools switched off.
+- `npm run ios:sync` builds and copies it into the Xcode project in `ios/`.
+- `supabase/plus.sql` and `supabase/functions/revenuecat-webhook/` keep each person's Plus status in Supabase.
+- `privacy.html`, `terms.html` and `support.html` are the public pages Apple asks for. Set `SUPPORT_EMAIL` in `config.js` so they show a contact address.

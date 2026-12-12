@@ -1,0 +1,142 @@
+# Getting Nara into the App Store
+
+This is the checklist for shipping Nara as an iPhone app with the Nara Plus subscription.
+The code side is done; most steps below are accounts and settings only you can create.
+
+Plus is sold two ways, and both unlock the same thing:
+
+- **In the iPhone app:** Apple in-app purchase, through RevenueCat. Apple requires this for digital subscriptions.
+- **On the website:** a RevenueCat Web Purchase Link, paid with Stripe.
+
+RevenueCat tells Supabase who has Plus (through the `revenuecat-webhook` function), and the app reads it from the `subscriptions` table. A person who subscribes on the web has Plus in the app too, and the other way round, as long as they log in with the same account.
+
+---
+
+## Part 1 · Accounts (start now, some take days)
+
+1. **Apple Developer Program** — developer.apple.com/programs, $99 a year.
+   - As an individual, your own name shows as the seller on the App Store.
+   - As a company (an LLC), the company name shows. You need a free D-U-N-S number first, which can take 1–2 weeks.
+2. **A Mac with Xcode** (free from the Mac App Store). If you don't have a Mac, a cloud build service such as Codemagic can build and upload the app for you.
+3. **RevenueCat** — app.revenuecat.com, free until you earn $2,500 a month.
+4. **Stripe** — stripe.com, only needed for selling Plus on the website.
+5. **A support email** that you check, such as a free Gmail just for Nara. Apple and the privacy policy require a way to contact you.
+
+## Part 2 · Decide two names
+
+- **Bundle ID:** a permanent, unique ID for the app, written backwards like a web address, for example `com.yourname.nara`. It can never change after you create the app. Put it in `capacitor.config.json` in place of `com.example.nara`.
+- **App Store name:** "Nara" may already be taken; Apple will tell you when you create the app. Alternatives: "Nara Skin", "Nara: Skin Routine".
+
+## Part 3 · App Store Connect
+
+1. **Certificates, Identifiers & Profiles → Identifiers → +**: register your bundle ID. Turn on **In-App Purchase** (and **Push Notifications**, for later).
+2. **App Store Connect → Apps → +**: create the app with that bundle ID.
+3. **Agreements, Tax, and Banking**: accept the **Paid Applications** agreement and add your bank and tax details. Subscriptions won't work until this is done.
+4. **Your app → Subscriptions**: create a subscription group called `Nara Plus`, with two subscriptions:
+
+   | Product ID | Duration | Price |
+   |---|---|---|
+   | `nara_plus_monthly` | 1 month | $4.99 |
+   | `nara_plus_yearly` | 1 year | $39.99 |
+
+   Each needs a display name, a description and a review screenshot (a screenshot of the Nara Plus screen works).
+5. **Users and Access → Integrations → In-App Purchase**: create an **In-App Purchase key** and download the `.p8` file. RevenueCat needs it. Keep the file private.
+6. Optional but recommended: join the **App Store Small Business Program**, so Apple takes 15% instead of 30%.
+
+## Part 4 · RevenueCat
+
+1. Create a project called **Nara**.
+2. **Add an App Store app**: enter your bundle ID and upload the `.p8` In-App Purchase key from Part 3.
+3. **Products**: import `nara_plus_monthly` and `nara_plus_yearly`.
+4. **Entitlements → +**: create one called exactly **`plus`**, and attach both products.
+5. **Offerings**: make sure the **default** offering is the current one, with a **Monthly** package (`nara_plus_monthly`) and an **Annual** package (`nara_plus_yearly`).
+6. **API keys**: copy the **Apple public SDK key** (starts with `appl_`). It goes in `config.js` as `PLUS.IOS_API_KEY`. It's safe to share with me.
+7. **API keys → + New secret key** (v1): this is the **secret** key, starting with `sk_`. Never paste it in chat or in `config.js`; it goes only into Supabase (Part 5).
+8. **For the website (optional):**
+   - **Add a Web Billing app** and connect your Stripe account.
+   - Create web versions of the two products and attach them to the `plus` entitlement.
+   - **Web Purchase Links → +** for the default offering. Set the success redirect to:
+     `https://aarishschool5-tech.github.io/nara/#/plus/welcome`
+   - Copy the link (it looks like `https://pay.rev.cat/...`). It goes in `config.js` as `PLUS.WEB_PURCHASE_LINK`, and it's safe to share.
+9. **Integrations → Webhooks → +**:
+   - URL: `https://gtncwponbeyvppolrhvi.supabase.co/functions/v1/revenuecat-webhook`
+   - Authorization header: make up a long random password (the VAPID tool's "cron secret" button makes a good one). Save it; it goes into Supabase as `REVENUECAT_WEBHOOK_AUTH`. Don't paste it in chat.
+
+## Part 5 · Supabase
+
+1. **SQL Editor**: run all of `supabase/plus.sql`. It creates the `subscriptions` table, which only the person themselves can read and only the webhook can write.
+2. **Edge Functions → Secrets**, add:
+   - `REVENUECAT_SECRET_KEY` = the `sk_` key from Part 4, step 7
+   - `REVENUECAT_WEBHOOK_AUTH` = the webhook password from Part 4, step 9
+3. **Edge Functions → Deploy a new function → Via Editor**: name it `revenuecat-webhook`, paste in `supabase/functions/revenuecat-webhook/index.ts`, and **Deploy**. Then in its settings turn **Verify JWT off** (RevenueCat can't send a Supabase login; the webhook password protects it instead).
+4. In RevenueCat's webhook page, click **Send test event**. In Supabase, **Edge Functions → revenuecat-webhook → Logs** should show a `200`.
+5. **Before real users:** upgrade Nara's Supabase project to **Pro** ($25 a month). Free projects pause after a week without activity, which would lock people out, and Pro adds daily backups.
+
+## Part 6 · Build the iPhone app (on the Mac)
+
+```bash
+git clone https://github.com/aarishschool5-tech/nara.git
+```
+
+```bash
+cd nara
+```
+
+```bash
+npm install
+```
+
+```bash
+npm run ios:sync
+```
+
+```bash
+npm run ios:open
+```
+
+`ios:sync` copies the app into the iPhone project and switches off the testing tools (the Demo and testing panel and "Unlock Nara Plus on this device"), which Apple would reject in a store build. Run it again every time the web code changes.
+
+In Xcode:
+
+1. Click **App** in the left sidebar → **Signing & Capabilities** → choose your **Team**, and check the bundle ID matches.
+2. Add the **In-App Purchase** capability (**+ Capability**).
+3. Plug in your iPhone, pick it at the top, and press **Run** to try it.
+4. To test buying Plus without paying, use a **Sandbox account** (App Store Connect → Users and Access → Sandbox).
+5. When it works: **Product → Archive → Distribute App → App Store Connect → Upload**.
+
+## Part 7 · Submitting
+
+In App Store Connect, fill in:
+
+- **Screenshots** for 6.9" and 6.5" iPhones (Home, Routine, Results, Learn, Nara Plus).
+- **Description, keywords, subtitle, category** (Health & Fitness, or Lifestyle).
+- **Privacy Policy URL:** `https://aarishschool5-tech.github.io/nara/privacy.html`
+- **Support URL:** `https://aarishschool5-tech.github.io/nara/support.html`
+- **Terms of Use (EULA):** add `https://aarishschool5-tech.github.io/nara/terms.html` to the description, or use Apple's standard EULA.
+- **App Privacy ("nutrition label"):** Contact Info (name, email) and Purchases are collected, linked to the user, used for App Functionality, and not used for tracking. Health data (skin conditions) and photos stay on the device, so they are not "collected" in Apple's sense.
+- **Age rating:** answer the questionnaire; with no user-to-user content, Nara should rate 4+. Your own Terms still require users to be 13 or older.
+- **Review notes:** give Apple a test account (email and password) that has finished the quiz, and say: "Nara Plus is available from Ask → Current routine analysis, or Profile → Settings → Nara Plus. Use a sandbox account to test the subscription."
+- **Attach the two subscriptions** to this version, so they're reviewed together.
+
+Review usually takes 1–3 days. Common reasons for rejection, already handled in the code:
+
+- Paywall shows price, length, auto-renewal, and links to Terms and Privacy ✔
+- Restore purchases button ✔
+- Account deletion inside the app (Settings → Delete all my data) ✔
+- No free unlock of paid features in the store build ✔
+- Works without being a plain website: camera, offline use, routine tracking ✔
+
+## What's still to build (Phase 2)
+
+- **Native push reminders.** Web push doesn't work inside the iPhone app. Reminders need switching to Apple's push service (APNs) before submission, or the reminder settings should be hidden in the app until then.
+- **App icon and launch screen** in Xcode at every size Apple needs.
+- **Ask Nara** (the AI chat), Product check and the conflict checker.
+- **Backup and sync** of routines and check-ins across phones.
+
+## Things to have a lawyer look at
+
+`privacy.html` and `terms.html` are solid starting drafts, not legal advice. Before launch, have a lawyer review them, especially:
+
+- the consumer health data section (Washington's My Health My Data Act and similar state laws),
+- users aged 13–17,
+- your business name and address, which should be added once you have them.

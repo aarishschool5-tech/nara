@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.5.1';
+const APP_VERSION = '1.6.0';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -129,7 +129,7 @@ const privacyLine = (cls) => `<p class="privacy-line ${cls}">${SB.on
 const b64urlToBytes = (s) => { const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
 const Push = {
   supported() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; },
-  available() { return SB.on && !!CFG.VAPID_PUBLIC_KEY; },
+  available() { return SB.on && !!CFG.VAPID_PUBLIC_KEY && !isNative(); }, // the iPhone app needs native (APNs) push, coming next
   prefs() { return { enabled: false, amOn: true, am: '08:00', pmOn: true, pm: '21:30', ...(U.get('reminders') || {}) }; },
   async subscription(create) {
     const reg = await navigator.serviceWorker.ready;
@@ -592,19 +592,21 @@ function doneSet() {
 }
 function streakInfo() {
   const done = doneSet();
+  const frozen = getFrozen(); // Plus streak freezes: count for the streak, not for consistency
+  const counts = new Set([...done, ...frozen]);
   let d = new Date();
-  if (!done.has(dkey(d))) d = addDays(d, -1);
+  if (!counts.has(dkey(d))) d = addDays(d, -1);
   let current = 0;
-  while (done.has(dkey(d))) { current++; d = addDays(d, -1); }
+  while (counts.has(dkey(d))) { current++; d = addDays(d, -1); }
   let best = 0, run = 0, prev = null;
-  [...done].sort().forEach((k) => {
+  [...counts].sort().forEach((k) => {
     const day = parseKey(k);
     run = prev && dkey(addDays(prev, 1)) === k ? run + 1 : 1;
     best = Math.max(best, run); prev = day;
   });
   best = Math.max(best, current);
   if (best !== U.get('streakBest', 0)) U.set('streakBest', best);
-  return { current, best, done };
+  return { current, best, done, frozen };
 }
 function toggleStep(id, on) {
   const c = getChecks(); const k = todayKey();
@@ -934,6 +936,7 @@ function viewPrivacy() {
         <li><b>Reminders (only if you turn them on, stored with Supabase):</b> a push address for this device, your reminder times and your time zone. Reminder messages contain no personal or health information.</li>
         <li><b>Profile details on this device:</b> date of birth (only to confirm you are 13+) and optional skin goals.</li>` : `
         <li><b>Profile:</b> first name, email, a salted hash of your password (never the password itself), date of birth (only to confirm you are 13+), and optional skin goals.</li>`}
+        ${SB.on ? '<li><b>Nara Plus (only if you subscribe, stored with Supabase):</b> whether your subscription is active, your plan and its renewal date. Payments are handled by Apple on iPhone, or by RevenueCat and Stripe on the web. Nara never sees your card details.</li>' : ''}
         <li><b>Quiz answers</b> and the skin type result calculated from them.</li>
         <li><b>Optional skin conditions</b>, only if you give separate consent. This is health information.</li>
         <li><b>Optional photos</b>: daily skin photos, and pictures of your own products if you add them, plus your routine check-ins and streaks.</li>
@@ -945,7 +948,7 @@ function viewPrivacy() {
       <h2>Why</h2>
       <p>Solely to personalize your routine, products and progress view.</p>
       <h2>Sharing</h2>
-      <p>Nothing is shared or sold. ${SB.on ? 'Supabase processes your account details only to sign you in and send reminders you asked for. Your health information never leaves your device.' : 'There is no one to share it with: the data never leaves your device.'}</p>
+      <p>Nothing is shared or sold. ${SB.on ? 'Supabase processes your account details only to sign you in, send reminders you asked for and keep your subscription status. Apple, RevenueCat and Stripe process payments if you subscribe. Your health information and photos never leave your device.' : 'There is no one to share it with: the data never leaves your device.'}</p>
       <h2>How to delete it</h2>
       <ul>
         <li><b>Settings → Privacy → Withdraw consent and delete health info</b> removes your skin conditions only.</li>
@@ -1339,7 +1342,7 @@ function mountStreak(container, photoDates, { calendarOnly = false } = {}) {
   const now = new Date();
   if (!calMonth) calMonth = { y: now.getFullYear(), m: now.getMonth() };
   const draw = () => {
-    const { current, best, done } = streakInfo();
+    const { current, best, done, frozen } = streakInfo();
     const { y, m } = calMonth;
     const first = new Date(y, m, 1);
     const days = new Date(y, m + 1, 0).getDate();
@@ -1364,9 +1367,9 @@ function mountStreak(container, photoDates, { calendarOnly = false } = {}) {
     for (let d = 1; d <= days; d++) {
       const dt = new Date(y, m, d); const k = dkey(dt);
       const cls = ['d'];
-      const isDone = done.has(k), isToday = k === todayKey(), hasPhoto = photoDates.has(k), fut = dt > now && !isToday;
-      if (isDone) cls.push('done'); if (isToday) cls.push('today'); if (hasPhoto) cls.push('photo'); if (fut) cls.push('future');
-      const lab = `${dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}${isToday ? ', today' : ''}: ${isDone ? 'routine completed' : fut ? 'upcoming' : 'not completed'}${hasPhoto ? ', photo saved' : ''}`;
+      const isDone = done.has(k), isToday = k === todayKey(), hasPhoto = photoDates.has(k), fut = dt > now && !isToday, isFrozen = !isDone && frozen.has(k);
+      if (isDone) cls.push('done'); if (isFrozen) cls.push('frozen'); if (isToday) cls.push('today'); if (hasPhoto) cls.push('photo'); if (fut) cls.push('future');
+      const lab = `${dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}${isToday ? ', today' : ''}: ${isDone ? 'routine completed' : isFrozen ? 'streak freeze used' : fut ? 'upcoming' : 'not completed'}${hasPhoto ? ', photo saved' : ''}`;
       cells += `<span class="${cls.join(' ')}" role="gridcell" aria-label="${lab}">${d}</span>`;
     }
     container.innerHTML = `
@@ -1390,7 +1393,7 @@ function mountStreak(container, photoDates, { calendarOnly = false } = {}) {
             ${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d) => `<span class="dow" aria-hidden="true">${d}</span>`).join('')}
             ${cells}
           </div>
-          <div class="legend" aria-hidden="true"><span><i class="done"></i>Completed</span><span><i class="today"></i>Today</span><span><i class="dot"></i>Photo</span></div>
+          <div class="legend" aria-hidden="true"><span><i class="done"></i>Completed</span><span><i class="today"></i>Today</span><span><i class="dot"></i>Photo</span>${frozen.size ? '<span><i class="frz"></i>Freeze</span>' : ''}</div>
         </div>
       </div>`;
     $('#prevM', container).addEventListener('click', () => { calMonth = m === 0 ? { y: y - 1, m: 11 } : { y, m: m - 1 }; draw(); $('#prevM', container).focus(); });
@@ -1473,6 +1476,7 @@ async function viewHome(token) {
   const photos = await Photos.list().catch(() => []);
   if (token !== routeToken) return;
   const photoDates = new Set(photos.map((p) => p.date));
+  applyStreakFreeze();
   const p = skinProfile();
   const h = new Date().getHours();
   const greet = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
@@ -1719,10 +1723,8 @@ function viewProfile() {
 
 /* ==========================================================================
    Ask Nara · routine analysis · Nara Plus
-   Plus can't be bought yet: isPlus() is a per-device flag (Settings → Demo and testing).
    The free plan gets one routine analysis. The app never says so up front.
    ========================================================================== */
-const isPlus = () => U.get('plus') === true;
 const FREE_ANALYSES = 1;
 const canAnalyze = () => isPlus() || U.get('analysisUses', 0) < FREE_ANALYSES;
 
@@ -1938,33 +1940,267 @@ function viewAsk() {
     </section>`, { tabbar: 'ask' });
 }
 
-/* ---- Nara Plus ---- */
-function viewPlus() {
-  const plus = isPlus();
-  const waiting = U.get('plusWaitlist');
-  render(`
-    <div class="topbar"><a class="icon-btn" href="#/ask" id="back" aria-label="Back">${ICON.back}</a><span class="label">Nara Plus</span><span style="width:44px"></span></div>
+/* ==========================================================================
+   Nara Plus: subscription status, purchase, restore, themes, upgrade animation
+   Source of truth: the `subscriptions` table in Supabase, written only by the revenuecat-webhook
+   Edge Function. Purchases: Apple in-app purchase inside the iPhone app (RevenueCat Capacitor
+   plugin), RevenueCat Web Purchase Link on the web. The app never decides on its own that
+   someone has paid.
+   ========================================================================== */
+const PLUS_CFG = CFG.PLUS || {};
+const devTools = () => CFG.DEV_TOOLS !== false;
+const isNative = () => !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+const RC = () => window.Capacitor?.Plugins?.Purchases;
+const ENTITLEMENT = 'plus';
+// Terms, Privacy and Support: relative on the web, the live site inside the iPhone app.
+const pageUrl = (page) => (isNative() && CFG.SITE_URL ? CFG.SITE_URL.replace(/\/?$/, '/') + page : page);
+
+const Plus = {
+  _configured: false,
+  _lastRefresh: 0,
+  status() { return U.get('plusStatus'); },
+  active() {
+    if (devTools() && U.get('plus') === true) return true; // testing switch (Settings → Demo and testing)
+    const s = this.status();
+    return !!(s && s.active && (!s.expires_at || new Date(s.expires_at) > new Date()));
+  },
+  canBuy() { return SB.on && !!SB.session() && (isNative() ? !!(RC() && PLUS_CFG.IOS_API_KEY) : !!PLUS_CFG.WEB_PURCHASE_LINK); },
+  async nativeSetup() {
+    if (this._configured || !isNative() || !RC() || !PLUS_CFG.IOS_API_KEY || !SB.session()) return;
+    await RC().configure({ apiKey: PLUS_CFG.IOS_API_KEY, appUserID: SB.session().user.id });
+    this._configured = true;
+  },
+  fromCustomerInfo(info) {
+    const e = info?.entitlements?.active?.[ENTITLEMENT];
+    if (!e) return;
+    U.set('plusStatus', { active: true, product: e.productIdentifier, store: 'app_store', expires_at: e.expirationDate || null, will_renew: e.willRenew, management_url: info.managementURL || null });
+  },
+  async refresh({ force = false } = {}) {
+    const was = this.active();
+    if (SB.on && SB.session() && (force || Date.now() - this._lastRefresh > 60e3)) {
+      this._lastRefresh = Date.now();
+      try {
+        const rows = await SB.req('/rest/v1/subscriptions', { method: 'GET', token: await SB.token(), query: '?select=active,product,store,expires_at,will_renew,management_url' });
+        U.set('plusStatus', (rows && rows[0]) || { active: false });
+        if (isNative() && !this.active()) { await this.nativeSetup(); this.fromCustomerInfo((await RC().getCustomerInfo())?.customerInfo); }
+      } catch { /* offline: keep the last known status */ }
+    }
+    this.changed(was);
+    return this.active();
+  },
+  changed(was) {
+    const now = this.active();
+    applyTheme();
+    if (!was && now && !U.get('plusCelebrated')) { U.set('plusCelebrated', true); playUpgrade(); }
+    if (was && !now) { U.del('plusCelebrated'); }
+  },
+  async purchase(plan) {
+    if (isNative()) {
+      await this.nativeSetup();
+      const offerings = await RC().getOfferings();
+      const cur = offerings?.current;
+      const pkg = plan === 'monthly' ? cur?.monthly : cur?.annual;
+      if (!pkg) throw new Error('Plans are not available right now. Try again later.');
+      const was = this.active();
+      try {
+        const r = await RC().purchasePackage({ aPackage: pkg });
+        this.fromCustomerInfo(r?.customerInfo);
+      } catch (e) {
+        if (e?.userCancelled || e?.code === '1' || e?.code === 1) return false;
+        throw e;
+      }
+      this.changed(was);
+      this.refresh({ force: true });
+      return true;
+    }
+    // Web: RevenueCat's hosted checkout, tied to this account. It returns to #/plus/welcome.
+    const base = PLUS_CFG.WEB_PURCHASE_LINK.replace(/\/+$/, '');
+    location.href = `${base}/${encodeURIComponent(SB.session().user.id)}`;
+    return true;
+  },
+  async restore() {
+    const was = this.active();
+    if (isNative()) {
+      await this.nativeSetup();
+      const r = await RC().restorePurchases();
+      this.fromCustomerInfo(r?.customerInfo);
+    }
+    await this.refresh({ force: true });
+    this.changed(was);
+    return this.active();
+  },
+  manageUrl() {
+    const s = this.status() || {};
+    if (s.management_url) return s.management_url;
+    if (s.store === 'app_store' || isNative()) return 'https://apps.apple.com/account/subscriptions';
+    return null;
+  },
+};
+const isPlus = () => Plus.active();
+
+/* ---- Themes: Plus members choose their accent. Free stays deep blue. One accent at a time. ----
+   Golden yellow is left out on purpose: on eggshell it fails WCAG AA contrast for text. */
+const THEMES = { plum: ['Plum', '#5B2A86'], blue: ['Deep blue', '#1F3A5F'], crimson: ['Crimson', '#9E1B32'] };
+const PLUS_DEFAULT_THEME = 'plum';
+const themeKey = () => (Plus.active() ? (THEMES[U.get('theme')] ? U.get('theme') : PLUS_DEFAULT_THEME) : 'blue');
+function applyTheme() {
+  const root = document.documentElement;
+  root.style.setProperty('--accent', THEMES[themeKey()][1]);
+  root.classList.toggle('is-plus', Plus.active());
+}
+
+/* ---- Upgrade animation: the app icon rises and takes on the new color ---- */
+function playUpgrade() {
+  const from = THEMES.blue[1];
+  const to = THEMES[themeKey()][1];
+  applyTheme(); // switches underneath while the overlay covers the screen
+  const el = document.createElement('div');
+  el.className = 'upgrade';
+  el.setAttribute('role', 'status');
+  el.style.setProperty('--from', from);
+  el.style.setProperty('--to', to);
+  el.innerHTML = `
+    <div class="up-stage">
+      <div class="up-icon" aria-hidden="true"><span class="up-ring"></span><span class="up-n">N</span><i class="up-line old"></i><i class="up-line new"></i></div>
+      <p class="up-plus" aria-hidden="true">PLUS</p>
+      <p class="up-title">Welcome to Nara Plus</p>
+      <p class="up-sub">Your new color is ${esc(THEMES[themeKey()][0].toLowerCase())}. Change it any time.</p>
+    </div>`;
+  if (reduceMotion()) el.classList.add('quick');
+  document.body.appendChild(el);
+  const end = () => { el.classList.add('gone'); setTimeout(() => el.remove(), 400); };
+  el.addEventListener('click', end);
+  setTimeout(end, reduceMotion() ? 1800 : 3800);
+  if (!/^#\/plus/.test(location.hash)) setTimeout(() => go('#/plus'), reduceMotion() ? 400 : 3000);
+}
+
+/* ---- Streak freeze (Plus): one missed day doesn't break the streak, twice a month ---- */
+const FREEZES_PER_MONTH = 2;
+const getFrozen = () => new Set(U.get('frozen', []));
+function applyStreakFreeze() {
+  if (!Plus.active()) return;
+  const done = doneSet(), frozen = getFrozen();
+  const y = dkey(addDays(new Date(), -1)), before = dkey(addDays(new Date(), -2));
+  if (done.has(y) || frozen.has(y)) return;
+  if (!done.has(before) && !frozen.has(before)) return; // no streak to protect
+  const used = [...frozen].filter((k) => k.slice(0, 7) === y.slice(0, 7)).length;
+  if (used >= FREEZES_PER_MONTH) return;
+  frozen.add(y);
+  U.set('frozen', [...frozen]);
+  toast(`Streak freeze used. Yesterday didn't break your streak (${FREEZES_PER_MONTH - used - 1} left this month).`);
+}
+
+/* ---- Paywall / membership ---- */
+const PLUS_PERKS = [
+  ['Unlimited routine analyses', 'Re-run your analysis whenever your routine changes.'],
+  ['Your products in your routine', 'Snap your bottles and they appear in your routine, ready to check off.'],
+  ['Streak freeze', 'Miss a day, keep your streak. Two freezes every month, used automatically.'],
+  ['Your color', 'Plum, deep blue or crimson across the whole app.'],
+];
+const PLUS_SOON = ['Ask Nara, your personal skin guide', 'Product check', 'Ingredient conflict checker'];
+
+function viewPlus(sub) {
+  const back = () => $('#back').addEventListener('click', (e) => { e.preventDefault(); history.length > 1 ? history.back() : go('#/ask'); });
+  const head = `<div class="topbar"><a class="icon-btn" href="#/ask" id="back" aria-label="Back">${ICON.back}</a><span class="label">Nara Plus</span><span style="width:44px"></span></div>`;
+  const legal = `<p class="fine legal">${isNative()
+    ? 'Payment is charged to your Apple ID at confirmation. Nara Plus renews automatically at the same price unless cancelled at least 24 hours before the end of the current period. Manage or cancel any time in your Apple ID settings.'
+    : 'Nara Plus renews automatically at the same price until you cancel. Cancel any time from the link in your receipt email or from Nara Plus in Settings.'}
+    <br><a href="${pageUrl('terms.html')}" target="_blank" rel="noopener">Terms of Use</a> · <a href="${pageUrl('privacy.html')}" target="_blank" rel="noopener">Privacy Policy</a></p>`;
+
+  if (sub === 'welcome') {
+    render(`${head}<section class="panel analyzing" aria-live="polite"><span class="spinner" aria-hidden="true"></span><h1 class="h2 mt3">Confirming your subscription</h1><p class="small muted mt2">This usually takes a few seconds.</p></section>`, { tabbar: 'ask' });
+    back();
+    const token = routeToken;
+    (async () => {
+      for (let i = 0; i < 15; i++) {
+        if (await Plus.refresh({ force: true })) return;
+        await wait(2000);
+        if (token !== routeToken) return;
+      }
+      if (token !== routeToken) return;
+      toast("We haven't received confirmation yet. If you were charged, tap Restore purchases in a minute.");
+      go('#/plus', true);
+    })();
+    return;
+  }
+
+  if (Plus.active()) {
+    const s = Plus.status() || {};
+    const testing = devTools() && U.get('plus') === true && !(s.active);
+    const date = s.expires_at ? new Date(s.expires_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : null;
+    const plan = /month/i.test(s.product || '') ? 'Monthly' : /year|annual/i.test(s.product || '') ? 'Yearly' : 'Plus';
+    const manage = Plus.manageUrl();
+    render(`${head}
+      <section class="panel dark plus-hero">
+        <span class="wordmark sm">NARA PLUS</span>
+        <h1 class="h1 mt3">You're a member</h1>
+        <p class="small mt2">${testing ? 'Unlocked on this device for testing.' : `${plan}${date ? ` · ${s.will_renew === false ? 'ends' : 'renews'} ${date}` : ''}`}</p>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>Your color</h2></div>
+        <div class="swatches" role="radiogroup" aria-label="App color">
+          ${Object.entries(THEMES).map(([k, [name, hex]]) => `<button class="swatch" role="radio" aria-checked="${themeKey() === k}" data-theme="${k}" style="--sw:${hex}"><i></i><span>${name}</span></button>`).join('')}
+        </div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>Included</h2></div>
+        <ul class="perks">${PLUS_PERKS.map(([a, b]) => `<li><b>${a}</b><span>${b}</span></li>`).join('')}</ul>
+        <p class="small muted mt2">Coming to Plus: ${PLUS_SOON.join(', ')}.</p>
+      </section>
+      ${manage ? `<a class="btn block mt3" href="${esc(manage)}" target="_blank" rel="noopener">Manage subscription</a>` : ''}
+      <p class="fine legal"><a href="${pageUrl('terms.html')}" target="_blank" rel="noopener">Terms of Use</a> · <a href="${pageUrl('privacy.html')}" target="_blank" rel="noopener">Privacy Policy</a></p>`, { tabbar: 'ask' });
+    back();
+    $$('.swatch').forEach((b) => b.addEventListener('click', () => {
+      U.set('theme', b.dataset.theme); applyTheme();
+      $$('.swatch').forEach((x) => x.setAttribute('aria-checked', String(x === b)));
+      toast(`${THEMES[b.dataset.theme][0]} it is.`);
+    }));
+    return;
+  }
+
+  const monthly = PLUS_CFG.PRICE_MONTHLY || '$4.99';
+  const yearly = PLUS_CFG.PRICE_YEARLY || '$39.99';
+  const perMonth = PLUS_CFG.PRICE_YEARLY_MONTHLY || '$3.33';
+  const buyable = Plus.canBuy();
+  render(`${head}
     <section class="panel dark plus-hero">
       <span class="wordmark sm">NARA PLUS</span>
       <h1 class="h1 mt3">More from your routine</h1>
-      <p class="price mt2"><b>$4.99</b> a month · or $39.99 a year</p>
+      <p class="small mt2">Unlimited analyses, your own products, streak freezes and your own color.</p>
     </section>
     <section class="panel">
-      <ul class="perks">
-        <li><b>Ask Nara</b><span>Questions answered for your skin type and your routine.</span></li>
-        <li><b>Unlimited routine analyses</b><span>Re-run it whenever your routine changes.</span></li>
-        <li><b>Your products in your routine</b><span>Snap your bottles and they appear in your routine, ready to check off.</span></li>
-        <li><b>Product check</b><span>Find out if a product fits your skin before you buy it.</span></li>
-        <li><b>Conflict checker</b><span>Catch ingredients that shouldn't be used together.</span></li>
-        <li><b>Streak freeze</b><span>A missed day doesn't have to reset everything.</span></li>
-      </ul>
+      <ul class="perks">${PLUS_PERKS.map(([a, b]) => `<li><b>${a}</b><span>${b}</span></li>`).join('')}</ul>
+      <p class="small muted mt2">Coming to Plus: ${PLUS_SOON.join(', ')}.</p>
     </section>
-    ${plus ? '<p class="fine">Plus is unlocked on this device for testing.</p>' : `
-    <button class="btn primary block mt3" id="notify" ${waiting ? 'disabled' : ''}>${waiting ? "You're on the list" : 'Notify me when Plus launches'}</button>
-    <p class="fine">Plus isn't on sale yet. You'll see it here first.</p>`}`, { tabbar: 'ask' });
-  $('#back').addEventListener('click', (e) => { e.preventDefault(); history.length > 1 ? history.back() : go('#/ask'); });
-  const n = $('#notify');
-  if (n) n.addEventListener('click', () => { U.set('plusWaitlist', true); n.disabled = true; n.textContent = "You're on the list"; toast("Noted. You'll see Plus here first when it launches."); });
+    <fieldset class="plans mt2">
+      <legend class="visually-hidden">Choose a plan</legend>
+      <label class="plan"><input type="radio" name="plan" value="annual" checked><span class="plan-box">
+        <span class="plan-top"><b>Yearly</b><span class="chip">Save 33%</span></span>
+        <span class="plan-price">${yearly} a year <span class="muted">· ${perMonth} a month</span></span></span></label>
+      <label class="plan"><input type="radio" name="plan" value="monthly"><span class="plan-box">
+        <span class="plan-top"><b>Monthly</b></span>
+        <span class="plan-price">${monthly} a month</span></span></label>
+    </fieldset>
+    <button class="btn primary block mt3" id="buy" ${buyable ? '' : 'disabled'}>${buyable ? 'Continue' : 'Coming soon'}</button>
+    ${SB.on && SB.session() ? '<button class="btn block mt2" id="restore">Restore purchases</button>' : ''}
+    ${buyable ? '' : '<p class="fine">Plus isn\'t on sale yet.</p>'}
+    ${legal}`, { tabbar: 'ask' });
+  back();
+  const buy = $('#buy');
+  if (buyable) buy.addEventListener('click', async () => {
+    const plan = $('input[name=plan]:checked').value;
+    buy.disabled = true; buy.textContent = 'One moment…';
+    try { await Plus.purchase(plan); }
+    catch (e) { toast(e instanceof TypeError ? "You're offline. Connect and try again." : (e.message || 'The purchase did not go through.')); }
+    buy.disabled = false; buy.textContent = 'Continue';
+  });
+  const r = $('#restore');
+  if (r) r.addEventListener('click', async () => {
+    r.disabled = true; r.textContent = 'Checking…';
+    try { toast((await Plus.restore()) ? 'Nara Plus restored.' : 'No active Nara Plus subscription found for this account.'); }
+    catch (e) { toast(e instanceof TypeError ? "You're offline. Connect and try again." : e.message); }
+    r.disabled = false; r.textContent = 'Restore purchases';
+  });
 }
 
 /* ---- Add a product (Plus): photo + name + where it goes in the routine ---- */
@@ -2084,11 +2320,16 @@ function viewSettings() {
     </section>
 
     <section class="panel">
+      <ul class="list"><li><a href="#/plus"><span>Nara Plus<br><span class="small muted">${Plus.active() ? 'Member · manage, color' : 'See what Plus includes'}</span></span><span class="chev">→</span></a></li></ul>
+    </section>
+
+    ${devTools() ? `<section class="panel">
       <div class="panel-head"><h2>Demo and testing</h2></div>
       <button class="btn block sm" id="demo">Add 3 weeks of sample check-ins</button>
-      <label class="check mt2"><input type="checkbox" id="devPlus" ${isPlus() ? 'checked' : ''}><span class="box" aria-hidden="true"></span><span>Unlock Nara Plus on this device<br><span class="small muted">For testing until payments are set up.</span></span></label>
+      <label class="check mt2"><input type="checkbox" id="devPlus" ${isPlus() ? 'checked' : ''}><span class="box" aria-hidden="true"></span><span>Unlock Nara Plus on this device<br><span class="small muted">For testing. Turning it on plays the upgrade animation.</span></span></label>
       <button class="btn block sm mt2" id="resetAnalysis">Reset routine analysis uses</button>
-    </section>
+      <p class="small muted mt2">Turn these off before App Store submission: DEV_TOOLS in config.js.</p>
+    </section>` : ''}
 
     <button class="btn primary block mt3" id="logout">Log out</button>`, { tabbar: 'profile' });
 
@@ -2109,7 +2350,7 @@ function viewSettings() {
   $('#wipe').addEventListener('click', async () => {
     const remote = SB.on && SB.session();
     if (!confirm(remote
-      ? 'Delete your Nara account and all Nara data on this device? This removes your account, answers, check-ins and photos, and cannot be undone.'
+      ? `Delete your Nara account and all Nara data on this device? This removes your account, answers, check-ins and photos, and cannot be undone.${Plus.status()?.active ? '\n\nYour Nara Plus subscription is billed separately: cancel it in your Apple ID settings (or from your receipt email) so you are not charged again.' : ''}`
       : 'Delete all Nara data on this device? This removes every account, answer, check-in and photo, and cannot be undone.')) return;
     if (remote) {
       try { await Push.disable().catch(() => {}); await SB.deleteAccount(); }
@@ -2122,7 +2363,7 @@ function viewSettings() {
     toast('All data deleted.');
     go('#/', true);
   });
-  $('#demo').addEventListener('click', () => {
+  if (devTools()) $('#demo').addEventListener('click', () => {
     const c = getChecks();
     const extras = ['am-serum', 'pm-cleanse', 'pm-serum', 'pm-moisturize', 'pm-treat', 'am-tone'];
     const miss = new Set([16, 9]);
@@ -2139,12 +2380,20 @@ function viewSettings() {
     toast('Sample check-ins added.');
     go('#/home');
   });
-  $('#devPlus').addEventListener('change', (e) => { U.set('plus', e.target.checked); toast(e.target.checked ? 'Nara Plus unlocked on this device.' : 'Back to the free plan.'); });
-  $('#resetAnalysis').addEventListener('click', () => { U.del('analysisUses'); toast('Routine analysis uses reset.'); });
+  if (devTools()) {
+    $('#devPlus').addEventListener('change', (e) => {
+      const was = Plus.active();
+      U.set('plus', e.target.checked);
+      Plus.changed(was);
+      if (!e.target.checked) toast('Back to the free plan.');
+    });
+    $('#resetAnalysis').addEventListener('click', () => { U.del('analysisUses'); toast('Routine analysis uses reset.'); });
+  }
   $('#logout').addEventListener('click', logout);
 }
 
 function reminderBody(opts = {}) {
+  if (isNative()) return `<p class="small muted">Reminders are coming to the app soon.</p>`;
   if (!Push.supported()) return `<p class="small muted">This browser can't show notifications. On iPhone, add Nara to your Home Screen first (iOS 16.4 or later), then open it from there.</p>`;
   if (!Push.available()) return `<p class="small muted">Reminders aren't available in this version of Nara yet.</p>`;
   const p = Push.prefs();
@@ -2250,6 +2499,7 @@ function route() {
   if (uid() && !isLoggedIn()) LS.del('session');
   const logged = isLoggedIn();
   if (logged) migrateQuiz();
+  applyTheme();
 
   if (!logged && !PUBLIC.has(path)) return go('#/', true);
   if (logged && (path === '/' || path === '/signup' || path === '/login')) {
@@ -2276,6 +2526,7 @@ function route() {
   if (path === '/profile') return viewProfile();
   if (path === '/ask') return viewAsk();
   if (path === '/plus') return viewPlus();
+  if (path === '/plus/welcome') return viewPlus('welcome');
   if ((m = path.match(/^\/add-product\/(am|pm)$/))) return viewAddProduct(m[1]);
   if (path === '/analysis') return viewAnalysis(token);
   if (path === '/analysis/last') return viewAnalysis(token, { last: true });
@@ -2285,6 +2536,8 @@ function route() {
 }
 
 window.addEventListener('hashchange', route);
+window.addEventListener('DOMContentLoaded', () => { if (isLoggedIn()) Plus.refresh({ force: true }); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && isLoggedIn()) Plus.refresh(); });
 window.addEventListener('DOMContentLoaded', route);
 // Re-render the home screen when returning to it on a new day (streak / date roll-over).
 let lastDay = todayKey();

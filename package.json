@@ -1,0 +1,19 @@
+{
+  "name": "nara",
+  "version": "1.6.0",
+  "private": true,
+  "description": "Nara skin care app: web app (GitHub Pages) and iPhone app (Capacitor).",
+  "scripts": {
+    "build": "node scripts/build-www.mjs",
+    "ios:sync": "npm run build && npx cap sync ios",
+    "ios:open": "npx cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/core": "^8.0.0",
+    "@capacitor/ios": "^8.0.0",
+    "@revenuecat/purchases-capacitor": "^15.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.0.0"
+  }
+}
