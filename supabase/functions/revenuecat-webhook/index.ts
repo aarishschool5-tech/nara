@@ -56,8 +56,18 @@ Deno.serve(async (req) => {
     const ids = [event?.app_user_id, event?.original_app_user_id, ...(event?.aliases ?? [])].filter((x) => typeof x === 'string' && UUID.test(x));
     const unique = [...new Set(ids)];
     if (!unique.length) return Response.json({ skipped: true, type: event?.type });
+    // Only ids that belong to a real Nara account. RevenueCat's "Send test event" uses a made-up id.
+    const known = [];
+    for (const id of unique) {
+      const { data } = await db.auth.admin.getUserById(id);
+      if (data?.user) known.push(id);
+    }
+    if (!known.length) {
+      console.log(`${event?.type}: skipped, no Nara account for ${unique.join(', ')} (normal for test events)`);
+      return Response.json({ skipped: true, reason: 'no matching Nara account', type: event?.type });
+    }
     const rows = [];
-    for (const id of unique) rows.push(await sync(id));
+    for (const id of known) rows.push(await sync(id));
     console.log(`${event?.type}: ${rows.map((r) => `${r.user_id} active=${r.active}`).join(', ')}`);
     return Response.json({ ok: true, type: event?.type, synced: rows.length });
   } catch (e) {
