@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.7.0';
+const APP_VERSION = '1.8.0';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -679,6 +679,7 @@ const ICON = {
   settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 6h11M18 6h3M3 12h4M11 12h10M3 18h13M20 18h1"/><rect x="14" y="4" width="4" height="4"/><rect x="7" y="10" width="4" height="4"/><rect x="16" y="16" width="4" height="4"/></svg>',
   camera: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="7" width="18" height="13"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8.5 7l1.5-3h4l1.5 3"/></svg>',
   ask: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3.5 4.5h17v12h-9l-5 4v-4h-3z"/><path d="M12 7.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/></svg>',
+  send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
   lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>',
   spark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></svg>',
 };
@@ -984,6 +985,7 @@ function viewPrivacy() {
         <li><b>Reminders (only if you turn them on, stored with Supabase):</b> a push address for this device, your reminder times and your time zone. Reminder messages contain no personal or health information.</li>
         <li><b>Profile details on this device:</b> date of birth (only to confirm you are 13+) and optional skin goals.</li>` : `
         <li><b>Profile:</b> first name, email, a salted hash of your password (never the password itself), date of birth (only to confirm you are 13+), and optional skin goals.</li>`}
+        ${SB.on ? '<li><b>Ask Nara and routine analysis (only when you use them):</b> your question, or the product photos and list you add, together with your skin type, goals and routine, are sent securely to Anthropic (the maker of the Claude AI) to write the answer. They are not stored by Nara, and your skin conditions are never sent. Your chat history is kept on this device.</li>' : ''}
         ${SB.on ? '<li><b>Nara Plus (only if you subscribe, stored with Supabase):</b> whether your subscription is active, your plan and its renewal date. Payments are handled by Apple on iPhone, or by RevenueCat and Stripe on the web. Nara never sees your card details.</li>' : ''}
         <li><b>Quiz answers</b> and the skin type result calculated from them.</li>
         <li><b>Optional skin conditions</b>, only if you give separate consent. This is health information.</li>
@@ -1777,16 +1779,52 @@ const FREE_ANALYSES = 1;
 const canAnalyze = () => isPlus() || U.get('analysisUses', 0) < FREE_ANALYSES;
 
 function analysisCard() {
-  const last = U.get('analysis');
+  const last = U.get('analysisAI') || U.get('analysis');
   return `
     <a class="panel dark feature" href="#/analysis">
       <span class="feature-icon">${ICON.spark}</span>
       <span class="grow">
         <span class="feature-title">Current routine analysis</span>
-        <span class="feature-sub">${last ? `Last run ${fmtDate(last.date, { day: 'numeric', month: 'long' })} · score ${last.score}` : "See what's working, what you skip and your next three moves."}</span>
+        <span class="feature-sub">${last ? `Last run ${fmtDate(last.date, { day: 'numeric', month: 'long' })}. Show Nara what's changed.` : 'Show Nara the products you use and see how they work together.'}</span>
       </span>
       <span class="arrow" aria-hidden="true">→</span>
     </a>`;
+}
+
+/* ---- Nara's AI (Supabase Edge Function "nara-ai"; the Claude key lives only there) ---- */
+const AI = {
+  available() { return SB.on && !!SB.session(); },
+  async call(body) { return SB.req('/functions/v1/nara-ai', { token: await SB.token(), body: { ...body, profile: aiProfile() } }); },
+};
+/* What the AI is told about this person. Skin conditions are health data and are never sent. */
+function aiProfile() {
+  const p = skinProfile();
+  const routine = buildRoutine({ ...p, conditions: [] });
+  const checks = getChecks();
+  const days = [...Array(30)].map((_, i) => dkey(addDays(new Date(), -i)));
+  const steps = (list) => list.map((st) => ({ name: st.name, product: st.prod }));
+  return {
+    type: p.type, label: p.personalized ? p.label : null, goals: me()?.goals || [],
+    routine: { am: steps(routine.am), pm: steps(routine.pm) },
+    products: getMyProducts().map((x) => `${x.name} (${(x.slot || '').toUpperCase()})`),
+    habits: habitNotes().map((h) => h[0]),
+    consistency: { days: 30, done: days.filter((k) => isDayDone(checks[k])).length, streak: streakInfo().current },
+  };
+}
+const blobToB64 = (blob) => new Promise((resolve, reject) => {
+  const r = new FileReader();
+  r.onload = () => resolve(String(r.result).split(',')[1]);
+  r.onerror = () => reject(r.error);
+  r.readAsDataURL(blob);
+});
+/* Tiny, safe formatter for AI text: escapes everything, then allows **bold** and "- " lists. */
+function md(text) {
+  const inline = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+  return String(text || '').trim().split(/\n{2,}/).map((block) => {
+    const lines = block.split('\n');
+    if (lines.every((l) => /^\s*[-•]\s+/.test(l))) return `<ul>${lines.map((l) => `<li>${inline(l.replace(/^\s*[-•]\s+/, ''))}</li>`).join('')}</ul>`;
+    return `<p>${lines.map(inline).join('<br>')}</p>`;
+  }).join('');
 }
 
 /* ---- The analysis itself: runs on this device from check-ins, quiz answers and photos ---- */
@@ -1906,15 +1944,58 @@ function analysisReport(r) {
     <p class="fine">Based on your check-ins, quiz and photos on this device. Not medical advice.</p>`;
 }
 
+const VERDICT = { keep: 'Keep', adjust: 'Adjust', swap: 'Swap', drop: 'Drop' };
+const FIT = { great: 'Works well together', good: 'Mostly working', mixed: 'Needs some changes', poor: 'Working against you' };
+function aiReport(r) {
+  const order = (label, list) => list?.length ? `<div><p class="label">${label}</p><ol class="order">${list.map((x) => `<li>${esc(x)}</li>`).join('')}</ol></div>` : '';
+  return `
+    <section class="panel dark score-card">
+      <p class="label">${esc(FIT[r.fit] || 'Your routine')}</p>
+      <p class="verdict-big">${esc(r.headline)}</p>
+      <p class="mt2">${esc(r.summary)}</p>
+      ${r.type ? `<p class="small mt2">${esc(r.type)} skin</p>` : ''}
+    </section>
+    ${r.products?.length ? `<section class="panel">
+      <div class="panel-head"><h2>Your products</h2></div>
+      <ul class="prod-verdicts">${r.products.map((x) => `
+        <li><span class="row between"><b>${esc(x.name)}</b><span class="tag ${esc(x.verdict)}">${VERDICT[x.verdict] || esc(x.verdict)}</span></span>
+          <span class="small muted">${esc(x.role)}${x.when && x.when !== 'Unclear' ? ` · ${esc(x.when)}` : ''}</span>
+          <span class="pnote">${esc(x.note)}</span></li>`).join('')}
+      </ul>
+    </section>` : ''}
+    ${r.conflicts?.length ? `<section class="panel">
+      <div class="panel-head"><h2>Watch out for</h2></div>
+      <ol class="principles">${r.conflicts.map((c, i) => `<li><span class="n">${pad(i + 1)}</span><span><b>${esc(c.between)}</b>${esc(c.issue)} ${esc(c.fix)}</span></li>`).join('')}</ol>
+    </section>` : ''}
+    ${r.gaps?.length ? `<section class="panel">
+      <div class="panel-head"><h2>What's missing</h2></div>
+      <ol class="principles">${r.gaps.map((g, i) => `<li><span class="n">${pad(i + 1)}</span><span><b>${esc(g.step)}</b>${esc(g.why)} Look for: ${esc(g.look_for)}.</span></li>`).join('')}</ol>
+    </section>` : ''}
+    ${(r.order?.am?.length || r.order?.pm?.length) ? `<section class="panel">
+      <div class="panel-head"><h2>Your order</h2></div>
+      <div class="order-cols">${order('Morning', r.order.am)}${order('Evening', r.order.pm)}</div>
+    </section>` : ''}
+    <section class="panel">
+      <div class="panel-head"><h2>Your next three moves</h2></div>
+      <ol class="moves">${(r.next_moves || []).map((m) => `<li><b>${esc(m.title)}</b><span>${esc(m.detail)}</span></li>`).join('')}</ol>
+    </section>
+    <p class="fine">Written by Nara's AI from your list and photos. Not medical advice: for a diagnosed skin condition, follow your dermatologist.</p>`;
+}
+
+let analysisDraft = { text: null, photos: [] }; // photos: [{ blob, url }]
+
 async function viewAnalysis(token, { last = false } = {}) {
   const head = `<div class="topbar"><a class="icon-btn" href="#/ask" id="back" aria-label="Back">${ICON.back}</a><span class="label">Routine analysis</span><span style="width:44px"></span></div>`;
   const bindBack = () => $('#back').addEventListener('click', (e) => { e.preventDefault(); history.length > 1 ? history.back() : go('#/ask'); });
+  const savedAI = U.get('analysisAI');
   const saved = U.get('analysis');
+  const showReport = (title, r, ai) => {
+    render(`${head}<header class="page-head"><h1 class="h1">${title}</h1><p class="sub">${fmtDate(r.date, { weekday: 'long', day: 'numeric', month: 'long' })}</p></header>${ai ? aiReport(r) : analysisReport(r)}
+      ${ai && canAnalyze() ? '<a class="btn block mt3" href="#/analysis" id="again">Analyze again</a>' : ''}`, { tabbar: 'ask' });
+    bindBack();
+  };
 
-  if (last && saved) {
-    render(`${head}<header class="page-head"><h1 class="h1">Your last analysis</h1><p class="sub">${fmtDate(saved.date, { weekday: 'long', day: 'numeric', month: 'long' })}</p></header>${analysisReport(saved)}`, { tabbar: 'ask' });
-    return bindBack();
-  }
+  if (last && (savedAI || saved)) return showReport('Your last analysis', savedAI || saved, !!savedAI);
 
   if (!canAnalyze()) {
     render(`${head}
@@ -1923,11 +2004,93 @@ async function viewAnalysis(token, { last = false } = {}) {
         <h1 class="h2">You're out of routine analyses</h1>
         <p class="muted mt2">Your routine keeps changing, and your analysis should too. Nara Plus gives you unlimited analyses, plus Ask Nara, your personal skin guide.</p>
         <a class="btn primary block mt3" href="#/plus">See Nara Plus</a>
-        ${saved ? `<a class="btn block mt2" href="#/analysis/last">View your last analysis</a>` : ''}
+        ${savedAI || saved ? `<a class="btn block mt2" href="#/analysis/last">View your last analysis</a>` : ''}
       </section>`, { tabbar: 'ask' });
     return bindBack();
   }
 
+  if (!AI.available()) return localAnalysis(token, head, bindBack);
+
+  // ---- The form: photos of what they use, and/or a typed list ----
+  if (analysisDraft.text === null) analysisDraft.text = getMyProducts().map((x) => `${(x.slot || '').toUpperCase()}: ${x.name}`).join('\n');
+  const draw = () => {
+    const ph = analysisDraft.photos;
+    render(`${head}
+      <header class="page-head">
+        <h1 class="h1">Your current routine</h1>
+        <p class="sub">Show Nara what you actually use, and see how it all works together</p>
+      </header>
+      <section class="panel">
+        <div class="panel-head"><h2>Photos</h2><span class="small muted">${ph.length} of 4</span></div>
+        <p class="small muted">Your bottles, tubes and jars with the labels facing the camera. Several products in one photo is fine.</p>
+        <div class="ana-photos mt2">
+          ${ph.map((x, i) => `<div class="ana-ph"><img src="${x.url}" alt="Product photo ${i + 1}"><button type="button" class="ana-x" data-i="${i}" aria-label="Remove photo ${i + 1}">×</button></div>`).join('')}
+          ${ph.length < 4 ? `<label class="ana-add">${ICON.camera}<span>Add photo</span><input type="file" id="anaIn" accept="image/*" multiple aria-label="Add product photos"></label>` : ''}
+        </div>
+      </section>
+      <section class="panel">
+        <label class="field"><span class="label">Or list them</span>
+          <textarea class="input mt1 ana-text" id="anaText" rows="5" maxlength="3000" placeholder="AM: gentle cleanser, vitamin C serum, SPF 50&#10;PM: micellar water, retinol 2x a week, moisturizer">${esc(analysisDraft.text)}</textarea></label>
+        <p class="small muted mt1">Brand and product names help. Add how often you use anything that isn't daily.</p>
+      </section>
+      <button class="btn primary block mt3" id="run">Analyze my routine</button>
+      <p class="fine mt2">Your photos and list are sent securely to Nara's AI to write your analysis and aren't stored. Skin conditions you've shared in Nara are never sent.</p>`, { tabbar: 'ask' });
+    bindBack();
+    $('#anaText').addEventListener('input', (e) => { analysisDraft.text = e.target.value; });
+    $$('.ana-x').forEach((b) => b.addEventListener('click', () => { analysisDraft.photos.splice(Number(b.dataset.i), 1); draw(); }));
+    $('#anaIn')?.addEventListener('change', async (e) => {
+      const files = [...(e.target.files || [])].slice(0, 4 - analysisDraft.photos.length);
+      for (const f of files) {
+        try { const blob = await compressImage(f); analysisDraft.photos.push({ blob, url: blobUrl(blob) }); }
+        catch { toast("One photo couldn't be read. Try another."); }
+      }
+      if (token === routeToken) draw();
+    });
+    $('#run').addEventListener('click', () => run());
+  };
+
+  const run = async () => {
+    const text = (analysisDraft.text || '').trim();
+    if (!text && !analysisDraft.photos.length) { toast('Add a photo or list at least one product.'); return; }
+    const p = skinProfile();
+    const steps = ['Reading your labels', `Matching ingredients to ${p.personalized ? esc(p.label.toLowerCase()) + ' skin' : 'your skin'}`, 'Checking how your products work together', 'Writing your next moves'];
+    render(`${head}
+      <section class="panel analyzing" aria-live="polite">
+        <span class="spinner" aria-hidden="true"></span>
+        <h1 class="h2 mt3">Analyzing your routine</h1>
+        <ul class="ticks mt3">${steps.map((t) => `<li>${t}</li>`).join('')}</ul>
+        <p class="small muted mt3">This takes about half a minute.</p>
+      </section>`, { tabbar: 'ask' });
+    bindBack();
+    const lis = $$('.ticks li');
+    let i = 0;
+    const tick = setInterval(() => { if (i < lis.length - 1) lis[i++].classList.add('on'); }, reduceMotion() ? 600 : 3500);
+    let res;
+    try {
+      const images = await Promise.all(analysisDraft.photos.map(async (x) => ({ media_type: 'image/jpeg', data: await blobToB64(x.blob) })));
+      res = await AI.call({ mode: 'analysis', text, images });
+    } catch (e) {
+      clearInterval(tick);
+      if (e.status === 402) { U.set('analysisUses', FREE_ANALYSES); if (token === routeToken) viewAnalysis(token); return; }
+      toast(e.status === 401 ? 'Please log in again.' : e.message || "Nara couldn't analyze your routine right now. Try again in a minute.");
+      if (token === routeToken) draw();
+      return;
+    }
+    clearInterval(tick);
+    const report = { ...res.report, date: todayKey(), type: p.personalized ? p.label : null };
+    U.set('analysisAI', report);
+    if (!isPlus() && !res.plus) U.set('analysisUses', U.get('analysisUses', 0) + 1);
+    analysisDraft = { text: null, photos: [] };
+    if (token !== routeToken) { toast('Your routine analysis is ready.'); return; }
+    lis.forEach((li) => li.classList.add('on'));
+    await wait(reduceMotion() ? 50 : 300);
+    if (token === routeToken) showReport('Your routine, analyzed', report, true);
+  };
+  draw();
+}
+
+/* Without an account connection (local prototype mode) the analysis runs on this device. */
+async function localAnalysis(token, head, bindBack) {
   const photos = await Photos.list().catch(() => []);
   if (token !== routeToken) return;
   const steps = ['Reading your check-ins', `Checking your routine against ${skinProfile().personalized ? esc(skinProfile().label.toLowerCase()) + ' skin' : 'your skin'}`, 'Looking at your habits', 'Writing your next moves'];
@@ -1938,8 +2101,7 @@ async function viewAnalysis(token, { last = false } = {}) {
       <ul class="ticks mt3">${steps.map((t) => `<li>${t}</li>`).join('')}</ul>
     </section>`, { tabbar: 'ask' });
   bindBack();
-  const lis = $$('.ticks li');
-  for (const li of lis) {
+  for (const li of $$('.ticks li')) {
     await wait(reduceMotion() ? 120 : 650);
     if (token !== routeToken) return;
     li.classList.add('on');
@@ -1959,33 +2121,110 @@ const ASK_SAMPLES = [
   'I saw slugging online. Should I try it?',
   'Why does my skin feel tight after cleansing?',
 ];
+const chatBubble = (m) => m.role === 'user'
+  ? `<p class="bubble me">${esc(m.text)}</p>`
+  : `<div class="bubble nara md">${md(m.text)}</div>`;
+
 function viewAsk() {
   const p = skinProfile();
   const plus = isPlus();
-  render(`
+  const head = `
     ${topbar()}
     <header class="page-head">
       <h1 class="h1">Ask Nara</h1>
       <p class="sub">A personal guide that knows your routine</p>
     </header>
+    ${analysisCard()}`;
 
-    ${analysisCard()}
+  if (!plus) {
+    render(`${head}
+      <section class="panel chat">
+        <div class="panel-head"><h2>Ask anything</h2><span class="chip lock">${ICON.lock}Plus</span></div>
+        <div class="convo" aria-hidden="true">
+          <p class="bubble me">I saw a TikTok about slugging. Should I try it?</p>
+          <p class="bubble nara">For ${p.personalized ? esc(p.label.toLowerCase()) : 'your'} skin, slugging can trap oil on your T-zone. Try it on your cheeks only, two nights a week, after your hyaluronic serum. Skip it on nights you use BHA.</p>
+          <p class="bubble me">What about my retinol?</p>
+        </div>
+        <div class="ask-lock">
+          <p><b>Questions about your routine, answered for your skin.</b> How a step works, whether something you saw online fits, what to change. Ask Nara is part of Nara Plus.</p>
+          <a class="btn primary block mt2" href="#/plus">Unlock with Nara Plus</a>
+        </div>
+        <div class="chips mt2">${ASK_SAMPLES.map((q) => `<a class="ask-chip" href="#/plus">${esc(q)}</a>`).join('')}</div>
+        <a class="ask-input mt2" href="#/plus"><span>Ask about your routine…</span>${ICON.lock}</a>
+      </section>`, { tabbar: 'ask' });
+    return;
+  }
 
-    <section class="panel chat">
-      <div class="panel-head"><h2>Ask anything</h2>${plus ? '<span class="chip">Plus</span>' : `<span class="chip lock">${ICON.lock}Plus</span>`}</div>
-      <div class="convo" aria-hidden="true">
-        <p class="bubble me">I saw a TikTok about slugging. Should I try it?</p>
-        <p class="bubble nara">For ${p.personalized ? esc(p.label.toLowerCase()) : 'your'} skin, slugging can trap oil on your T-zone. Try it on your cheeks only, two nights a week, after your hyaluronic serum. Skip it on nights you use BHA.</p>
-        <p class="bubble me">What about my retinol?</p>
+  if (!AI.available()) {
+    render(`${head}
+      <section class="panel chat">
+        <div class="panel-head"><h2>Ask anything</h2><span class="chip">Plus</span></div>
+        <p class="small muted">Ask Nara needs your Nara account. Log in with your email to start asking.</p>
+      </section>`, { tabbar: 'ask' });
+    return;
+  }
+
+  const msgs = U.get('askChat', []);
+  render(`${head}
+    <section class="panel chat live">
+      <div class="panel-head"><h2>Ask anything</h2>${msgs.length ? '<button type="button" class="link-btn" id="newChat">New chat</button>' : '<span class="chip">Plus</span>'}</div>
+      <div class="convo" id="convo" aria-live="polite">
+        ${msgs.length ? msgs.map(chatBubble).join('') : '<p class="small muted">Ask about a step in your routine, an ingredient, or something you saw online.</p>'}
       </div>
-      ${plus ? `<p class="small muted">Ask Nara is coming soon. Your Plus preview includes it as soon as it launches.</p>` : `
-      <div class="ask-lock">
-        <p><b>Questions about your routine, answered for your skin.</b> How a step works, whether something you saw online fits, what to change. Ask Nara is part of Nara Plus.</p>
-        <a class="btn primary block mt2" href="#/plus">Unlock with Nara Plus</a>
-      </div>`}
-      <div class="chips mt2">${ASK_SAMPLES.map((q) => `<a class="ask-chip" href="#/plus">${esc(q)}</a>`).join('')}</div>
-      <a class="ask-input mt2" href="#/plus"><span>Ask about your routine…</span>${ICON.lock}</a>
+      ${msgs.length ? '' : `<div class="chips mt2" id="samples">${ASK_SAMPLES.map((q) => `<button type="button" class="ask-chip" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>`}
+      <form class="composer mt2" id="askForm" novalidate>
+        <textarea id="askIn" rows="1" maxlength="2000" placeholder="Ask about your routine…" aria-label="Your question"></textarea>
+        <button class="btn primary send" id="askSend" type="submit" aria-label="Send">${ICON.send}</button>
+      </form>
+      <p class="fine mt1">Not medical advice. Skin conditions you've shared stay on this phone unless you mention them here.</p>
     </section>`, { tabbar: 'ask' });
+
+  const input = $('#askIn');
+  const convo = $('#convo');
+  const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(140, input.scrollHeight) + 'px'; };
+  const toBottom = () => { const sc = document.getElementById('scroll'); const f = $('#askForm'); if (sc && f) sc.scrollTop = Math.max(0, f.offsetTop + f.offsetHeight - sc.clientHeight + 80); };
+  input.addEventListener('input', grow);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); $('#askForm').requestSubmit(); } });
+  $$('#samples [data-q]').forEach((b) => b.addEventListener('click', () => { input.value = b.dataset.q; grow(); input.focus(); }));
+  $('#newChat')?.addEventListener('click', () => { U.del('askChat'); viewAsk(); });
+  if (msgs.length) setTimeout(toBottom, 50);
+
+  let busy = false;
+  $('#askForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const q = input.value.trim();
+    if (!q || busy) return;
+    busy = true; $('#askSend').disabled = true;
+    const list = U.get('askChat', []);
+    list.push({ role: 'user', text: q, at: Date.now() });
+    U.set('askChat', list);
+    input.value = ''; grow();
+    $('#samples')?.remove();
+    if (!convo.querySelector('.bubble')) convo.innerHTML = '';
+    convo.insertAdjacentHTML('beforeend', chatBubble(list[list.length - 1]) + '<p class="bubble nara typing" id="typing"><span></span><span></span><span></span><span class="visually-hidden">Nara is writing</span></p>');
+    toBottom();
+    try {
+      const res = await AI.call({ mode: 'chat', messages: list.slice(-16).map((m) => ({ role: m.role, text: m.text })) });
+      const after = U.get('askChat', []);
+      after.push({ role: 'assistant', text: res.text, at: Date.now() });
+      U.set('askChat', after);
+      if (!document.body.contains(convo)) return;
+      $('#typing')?.remove();
+      convo.insertAdjacentHTML('beforeend', chatBubble(after[after.length - 1]));
+      toBottom();
+    } catch (err) {
+      const after = U.get('askChat', []); after.pop(); U.set('askChat', after); // drop the unanswered question
+      if (!document.body.contains(convo)) return;
+      $('#typing')?.remove();
+      convo.lastElementChild?.remove();
+      if (!convo.querySelector('.bubble')) convo.innerHTML = '<p class="small muted">Ask about a step in your routine, an ingredient, or something you saw online.</p>';
+      input.value = q; grow();
+      if (err.status === 402) { go('#/plus'); return; }
+      toast(err.status === 401 ? 'Please log in again.' : err.message || "Nara couldn't answer right now. Try again in a minute.");
+    } finally {
+      busy = false; const b = $('#askSend'); if (b) b.disabled = false;
+    }
+  });
 }
 
 /* ==========================================================================
@@ -2140,12 +2379,13 @@ function applyStreakFreeze() {
 
 /* ---- Paywall / membership ---- */
 const PLUS_PERKS = [
-  ['Unlimited routine analyses', 'Re-run your analysis whenever your routine changes.'],
+  ['Ask Nara', 'Your personal skin guide. Ask about your routine, an ingredient, or something you saw online.'],
+  ['Unlimited routine analyses', 'Snap your products whenever your routine changes and see how they work together.'],
   ['Your products in your routine', 'Snap your bottles and they appear in your routine, ready to check off.'],
   ['Streak freeze', 'Miss a day, keep your streak. Two freezes every month, used automatically.'],
   ['Your color', 'Plum, deep blue or crimson across the whole app.'],
 ];
-const PLUS_SOON = ['Ask Nara, your personal skin guide', 'Product check', 'Ingredient conflict checker'];
+const PLUS_SOON = ['Product check', 'Ingredient conflict checker'];
 
 function viewPlus(sub) {
   const back = () => $('#back').addEventListener('click', (e) => { e.preventDefault(); history.length > 1 ? history.back() : go('#/ask'); });
@@ -2214,7 +2454,7 @@ function viewPlus(sub) {
     <section class="panel dark plus-hero">
       <span class="wordmark sm">NARA PLUS</span>
       <h1 class="h1 mt3">More from your routine</h1>
-      <p class="small mt2">Unlimited analyses, your own products, streak freezes and your own color.</p>
+      <p class="small mt2">Ask Nara, unlimited routine analyses, your own products, streak freezes and your own color.</p>
     </section>
     <section class="panel">
       <ul class="perks">${PLUS_PERKS.map(([a, b]) => `<li><b>${a}</b><span>${b}</span></li>`).join('')}</ul>

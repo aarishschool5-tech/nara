@@ -90,3 +90,22 @@ Dashboard menu names occasionally move. If something isn't exactly where describ
 | Reminders toggle says "blocked" | Notification permission was denied. Re-allow it in the browser or phone settings for the site. |
 | No reminder arrives | Check the function logs. A `401` means `CRON_SECRET` differs between the secret and `cron.sql`. `failed` counts usually mean the VAPID keys don't match `config.js`. |
 | "Could not delete your account" | Re-run `supabase/setup.sql`, which creates the `delete_user` function. |
+
+---
+
+## Part 6 · Ask Nara and routine analysis (AI)
+
+Both features call Claude, Anthropic's AI, through the `nara-ai` Edge Function. The Claude key lives only in Supabase; it is never in the app or on GitHub.
+
+1. **Get a Claude API key.** Sign in at **console.anthropic.com** → **Billing**: add a card and buy some credit ($5–10 is plenty for testing). Then **API keys → Create key**, name it `nara`, and copy it (it starts with `sk-ant-`). Don't paste it in chat or in `config.js`.
+2. **Supabase → SQL Editor:** run all of `supabase/ai.sql`. It creates the table that counts uses (counts only, never questions or photos).
+3. **Edge Functions → Secrets**, add:
+   - `ANTHROPIC_API_KEY` = the key from step 1
+   - `AI_TESTERS` = your own email address (the one you log in to Nara with). This lets you use Ask Nara and unlimited analyses for testing without buying Plus. Separate several emails with commas.
+   - Optional `AI_MODEL`: leave it out to use `claude-opus-5-5`. Set it to `claude-sonnet-5-5` to cut AI costs about in half.
+4. **Edge Functions → Deploy a new function → Via Editor**: name it exactly `nara-ai`, paste in `supabase/functions/nara-ai/index.ts`, and **Deploy**. Then in its **Settings**, turn **Verify JWT off** (the function checks the login itself).
+5. **Test** on the website: log in, go to **Settings → Demo and testing**, turn on **Unlock Nara Plus on this device**, then open **Ask** and ask a question. Run a routine analysis from the dark card at the top of Ask.
+
+If something goes wrong, the app shows the reason (for example "the ANTHROPIC_API_KEY secret is missing"), and **Edge Functions → nara-ai → Logs** has the details.
+
+**Limits** (set at the top of the function): free accounts get 1 routine analysis, ever. Plus gets 30 analyses and 300 Ask Nara messages a month.
