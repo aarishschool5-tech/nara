@@ -602,19 +602,24 @@ html.rot main { height: 100%; min-height: 0; overflow-y: auto; -webkit-overflow-
 /* ==========================================================================
    Start-up animation (3.2s): logo in → mountains in → mountains out → logo out
    ========================================================================== */
-.launch { position: fixed; inset: 0; z-index: 3000; background: var(--bg); color: var(--ink); display: flex; align-items: center; justify-content: center; cursor: pointer;
-  animation: launch-out 3.2s linear both; }
-.launch-logo { position: relative; z-index: 1; text-align: center; margin-top: -8vh; animation: launch-logo 3.2s var(--ease) both; }
+.launch { position: fixed; inset: 0; z-index: 3000; background: var(--bg); color: var(--ink); display: flex; align-items: center; justify-content: center; cursor: pointer; overflow: hidden; }
+.launch.play { animation: launch-out 3.2s linear both; }
+.launch-logo { position: relative; z-index: 1; text-align: center; margin-top: -6vh; opacity: 0; }
+.launch.play .launch-logo { animation: launch-logo 3.2s var(--ease) both; }
 .launch-logo .wordmark { font-size: 56px; }
-.launch-peaks { position: absolute; left: 0; right: 0; bottom: 12vh; width: 100%; max-width: 720px; height: 38vh; margin: 0 auto; animation: launch-peaks 3.2s var(--ease) both; }
-.launch-peaks path { vector-effect: non-scaling-stroke; }
-.launch-peaks .far { stroke: var(--ink-40); stroke-width: 1; }
-.launch-peaks .near { stroke: var(--ink); stroke-width: 1.25; }
-.launch-peaks .snow { stroke: var(--ink-72); stroke-width: 1; }
-.launch-bar { position: absolute; left: 50%; bottom: calc(var(--safe-bottom) + 10vh); width: 96px; height: 1px; margin-left: -48px; background: var(--ink-16); overflow: hidden; animation: launch-bar-fade 3.2s var(--ease) both; }
-.launch-bar i { display: block; height: 100%; background: var(--ink); transform-origin: 0 50%; animation: launch-bar-fill 3.2s var(--ease) both; }
+.launch-peaks { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 70vh; opacity: 0; }
+.launch.play .launch-peaks { animation: launch-peaks 3.2s var(--ease) both; }
+.launch-peaks .m1 { fill: rgba(28, 28, 28, 0.10); }
+.launch-peaks .sh { fill: rgba(28, 28, 28, 0.08); }
+.launch-peaks .snow { fill: var(--bg); }
+.launch-peaks .m2 { fill: rgba(28, 28, 28, 0.17); }
+.launch-peaks .m3 { fill: rgba(28, 28, 28, 0.26); }
+.launch-bar { position: absolute; left: 50%; bottom: calc(var(--safe-bottom) + 10vh); width: 96px; height: 1px; margin-left: -48px; background: var(--ink-16); overflow: hidden; opacity: 0; }
+.launch.play .launch-bar { animation: launch-bar-fade 3.2s var(--ease) both; }
+.launch-bar i { display: block; height: 100%; background: var(--ink); transform-origin: 0 50%; transform: scaleX(0); }
+.launch.play .launch-bar i { animation: launch-bar-fill 3.2s var(--ease) both; }
 .launch.no-bar .launch-bar { display: none; }
-.launch.gone { opacity: 0; transition: opacity 300ms var(--ease); animation: none; }
+.launch.gone { opacity: 0 !important; transition: opacity 300ms var(--ease); }
 
 @keyframes launch-logo { /* in 0–0.7s · hold · out 2.25–2.85s */
   0% { opacity: 0; transform: translateY(6px); } 22% { opacity: 1; transform: none; }
@@ -627,5 +632,5 @@ html.rot main { height: 100%; min-height: 0; overflow-y: auto; -webkit-overflow-
 @keyframes launch-out { 0%, 90% { opacity: 1; } 100% { opacity: 0; } }
 
 /* Reduced motion: a quick, still fade, no movement */
-.launch.quick, .launch.quick .launch-logo, .launch.quick .launch-peaks, .launch.quick .launch-bar, .launch.quick .launch-bar i { animation-duration: 1.2s; }
+.launch.quick.play, .launch.quick.play .launch-logo, .launch.quick.play .launch-peaks, .launch.quick.play .launch-bar, .launch.quick.play .launch-bar i { animation-duration: 1.2s; }
 .launch.quick .launch-logo, .launch.quick .launch-peaks { transform: none !important; }

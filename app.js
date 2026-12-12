@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.5.1';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -2348,19 +2348,36 @@ window.addEventListener('orientationchange', () => setTimeout(keepPortrait, 50))
 screen.orientation?.addEventListener?.('change', keepPortrait);
 
 /* ---------- Start-up animation ----------
-   Plays once each time a signed-in person opens the app: logo fades in, the Himalayan outline
-   follows a moment later, then the mountains fade out, then the logo, and the app appears.
-   Tap to skip. */
-(function launchAnimation() {
-  const el = document.getElementById('launch');
-  if (!el) return;
-  let first = false;
-  try { first = !sessionStorage.getItem('nara:launched'); sessionStorage.setItem('nara:launched', '1'); } catch { /* private mode */ }
-  if (!first || !isLoggedIn() || location.hash.includes('access_token')) { el.remove(); return; }
-  el.classList.toggle('no-bar', !LAUNCH_LOADER);
-  el.classList.toggle('quick', reduceMotion());
-  el.hidden = false;
-  const done = () => { el.classList.add('gone'); setTimeout(() => el.remove(), 320); };
-  el.addEventListener('animationend', (e) => { if (e.target === el) el.remove(); });
-  el.addEventListener('click', done);
-})();
+   Plays every time the app is opened: on launch, and when coming back to it after it has been in
+   the background. Logo fades in, the Himalayan range follows a moment later, then the mountains
+   fade out, then the logo, and the app appears. Tap to skip. */
+const Launch = {
+  el: document.getElementById('launch'),
+  timer: null,
+  play() {
+    const el = this.el;
+    if (!el || location.hash.includes('access_token')) return;
+    clearTimeout(this.timer);
+    el.classList.remove('play', 'gone');
+    el.classList.toggle('no-bar', !LAUNCH_LOADER);
+    el.classList.toggle('quick', reduceMotion());
+    el.hidden = false;
+    void el.offsetWidth; // restart the animations from the first frame
+    el.classList.add('play');
+    this.timer = setTimeout(() => this.hide(), reduceMotion() ? 1300 : 3300);
+  },
+  hide() {
+    clearTimeout(this.timer);
+    this.el.classList.add('gone');
+    this.timer = setTimeout(() => { this.el.hidden = true; this.el.classList.remove('play', 'gone'); }, 320);
+  },
+};
+if (Launch.el) {
+  Launch.el.addEventListener('click', () => Launch.hide());
+  Launch.play();
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') hiddenAt = Date.now();
+    else if (hiddenAt && Date.now() - hiddenAt > 2000) Launch.play(); // a real return, not a flicker
+  });
+}
