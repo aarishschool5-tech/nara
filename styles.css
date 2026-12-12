@@ -358,7 +358,7 @@ select.input { background-image: linear-gradient(45deg, transparent 50%, var(--i
 
 /* Products */
 .products { display: flex; gap: var(--s2); overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 calc(var(--s3) * -1); padding: 0 var(--s3) var(--s2); scroll-padding: var(--s3); -webkit-overflow-scrolling: touch; }
-.product { flex: 0 0 248px; scroll-snap-align: start; border: var(--line); padding: var(--s3); display: flex; flex-direction: column; gap: var(--s1); }
+.product { position: relative; flex: 0 0 248px; scroll-snap-align: start; border: var(--line); padding: var(--s3); display: flex; flex-direction: column; gap: var(--s1); }
 .product .cat { font-size: 10px; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; color: var(--accent); }
 .product h3 { font-size: 22px; line-height: 1.15; }
 .product .ing { font-size: 12px; color: var(--ink-72); }
@@ -452,3 +452,25 @@ select.input { background-image: linear-gradient(45deg, transparent 50%, var(--i
 .basics { list-style: none; padding: 0; margin: var(--s1) 0 0; font-size: 14px; line-height: 1.55; }
 .basics li + li { margin-top: var(--s1); }
 .tabbar a { letter-spacing: 0.1em; }
+
+/* Keep the page exactly screen-wide: nothing may scroll sideways, so there is nothing to zoom out to. */
+html, body { overflow-x: hidden; max-width: 100%; }
+@supports (overflow: clip) { html, body { overflow-x: clip; } }
+.shop { position: relative; }
+/* No pinch or double-tap zoom; scrolling still works. */
+html { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+/* iOS zooms into any field with text under 16px, so keep every field at 16px or more. */
+input, select, textarea { font-size: max(16px, 1em); }
+
+/* Portrait only. Installed Android apps are locked by the manifest; iOS can't be locked from the
+   web, so a sideways phone sees this instead of a squashed layout. */
+.rotate-lock { display: none; }
+@media (orientation: landscape) and (max-height: 520px) and (hover: none) and (pointer: coarse) {
+  .rotate-lock {
+    display: flex; position: fixed; inset: 0; z-index: 1000; background: var(--bg); color: var(--ink);
+    flex-direction: column; align-items: center; justify-content: center; gap: var(--s2); text-align: center; padding: var(--s3);
+  }
+  .rotate-lock svg { width: 40px; height: 40px; }
+  .rotate-lock p { margin: 0; font-family: var(--serif); font-size: 24px; }
+  .rotate-lock span { font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(28,28,28,0.7); }
+}

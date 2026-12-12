@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.2.1';
 
 /* ---------- Small helpers ---------- */
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -169,7 +169,7 @@ const Push = {
     }
     await sub.unsubscribe();
   },
-  async test() { return SB.req('/functions/v1/send-reminders', { token: await SB.token(), body: { test: true } }); },
+  async test(delay = 15) { return SB.req('/functions/v1/send-reminders', { token: await SB.token(), body: { test: true, delay } }); },
   /* Once a day: refresh the time zone and re-create the subscription if the browser dropped it. */
   async sync() {
     const p = this.prefs();
@@ -1758,7 +1758,7 @@ function reminderBody(opts = {}) {
     </div>
     ${opts.test ? `<div id="remTestWrap" ${p.enabled ? '' : 'hidden'}>
       <button class="btn block sm mt2" id="remTest">Send a test reminder</button>
-      <p class="small muted mt1">Sends a real notification to your devices right now, to check everything works.</p>
+      <p class="small muted mt1">Sends a real notification to your devices 15 seconds after you tap, so you have time to lock your phone or switch apps.</p>
     </div>` : ''}`;
 }
 
@@ -1782,19 +1782,31 @@ function bindReminders() {
   });
   const testBtn = $('#remTest');
   if (testBtn) testBtn.addEventListener('click', async () => {
-    testBtn.disabled = true; testBtn.textContent = 'Sending…';
+    const reset = () => { testBtn.disabled = false; testBtn.textContent = 'Send a test reminder'; };
+    testBtn.disabled = true; testBtn.textContent = 'Scheduling…';
     try {
-      const r = await Push.test();
-      if (!r || r.test !== true) toast('Your send-reminders function needs updating for tests. Paste in the latest index.ts and deploy.');
-      else if (!r.devices) toast('No devices with reminders on. Turn reminders off and on again, then retry.');
-      else if (r.sent) toast(`Test sent to ${r.sent} device${r.sent === 1 ? '' : 's'}. It should arrive within seconds.`);
-      else toast('The push service refused it. Check VAPID_PRIVATE_KEY matches the public key in config.js.');
+      const r = await Push.test(15);
+      if (!r || r.test !== true) { toast('Your send-reminders function is out of date. Paste in the latest index.ts and deploy.'); return reset(); }
+      if (!r.devices) { toast('No devices with reminders on. Turn reminders off and on again, then retry.'); return reset(); }
+      if (!r.scheduled) { // older function: sent straight away
+        toast(r.sent ? 'Test sent now. Redeploy the latest index.ts to get the 15-second delay.' : 'The push service refused it. Check VAPID_PRIVATE_KEY matches the public key in config.js.');
+        return reset();
+      }
+      toast(`Test on its way in ${r.delaySeconds} seconds. Lock your phone or switch apps now.`);
+      let left = r.delaySeconds;
+      testBtn.textContent = `Arriving in ${left}s…`;
+      const tick = setInterval(() => {
+        left -= 1;
+        if (left > 0) { testBtn.textContent = `Arriving in ${left}s…`; return; }
+        clearInterval(tick); reset();
+      }, 1000);
     } catch (e) {
-      toast(e instanceof TypeError ? "Couldn't reach the send-reminders function. Is it deployed?"
-        : e.status === 401 ? 'The function refused the test. Paste in the latest index.ts, deploy, and keep Verify JWT off.'
-        : e.status === 404 ? 'No send-reminders function found. Deploy it first.' : e.message);
+      toast(e instanceof TypeError ? "Couldn't reach send-reminders. Paste in the latest index.ts, deploy it, keep Verify JWT off, then check its Logs."
+        : e.status === 401 ? 'The function refused the test. Log out and back in, then retry. If it repeats, turn Verify JWT off for send-reminders.'
+        : e.status === 404 ? 'No send-reminders function found. Deploy it first.'
+        : e.status === 500 && e.message ? `Function setup problem: ${e.message}` : e.message);
+      reset();
     }
-    testBtn.disabled = false; testBtn.textContent = 'Send a test reminder';
   });
   let t;
   times.addEventListener('change', () => {
@@ -1894,3 +1906,11 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
     location.reload();
   });
 }
+
+/* ---------- No zoom, portrait only ---------- */
+// iOS Safari ignores user-scalable=no, so block its pinch gestures directly. Double-tap zoom is
+// turned off by touch-action in styles.css.
+['gesturestart', 'gesturechange', 'gestureend'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault(), { passive: false }));
+document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+// Works in installed Android apps (and fullscreen); elsewhere the manifest or the rotate screen covers it.
+try { screen.orientation?.lock?.('portrait').catch(() => {}); } catch { /* not supported */ }

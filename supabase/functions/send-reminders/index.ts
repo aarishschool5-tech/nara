@@ -1,19 +1,28 @@
 // Nara · send-reminders Edge Function
 // Called every 15 minutes by pg_cron (see supabase/cron.sql). Sends each subscriber their
 // morning / evening routine reminder once per day, in their own time zone.
-// Test mode: a signed-in user can POST {"test": true} with their access token to get one test
-// notification on their own devices (used by Settings → Reminders → Send a test reminder).
+// Test mode: a signed-in user can POST {"test": true, "delay": 15} with their access token to get
+// one test notification on their own devices, `delay` seconds later (0-30), so there's time to
+// lock the phone first. Used by Settings → Reminders → Send a test reminder.
 // Secrets needed (Edge Functions → Secrets): VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT, CRON_SECRET.
 // SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided automatically.
 import webpush from 'npm:web-push@3.6.7';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const CRON_SECRET = Deno.env.get('CRON_SECRET') ?? '';
-webpush.setVapidDetails(
-  Deno.env.get('VAPID_SUBJECT') ?? 'mailto:hello@example.com',
-  Deno.env.get('VAPID_PUBLIC_KEY') ?? '',
-  Deno.env.get('VAPID_PRIVATE_KEY') ?? '',
-);
+// Checked per request (not at start-up) so a missing or mistyped secret produces a readable
+// error instead of crashing the function before it can answer.
+let vapidError = '';
+try {
+  const subject = Deno.env.get('VAPID_SUBJECT') ?? '';
+  if (!/^(mailto:|https:)/.test(subject)) throw new Error('VAPID_SUBJECT must start with mailto: (for example mailto:you@example.com).');
+  if (!Deno.env.get('VAPID_PUBLIC_KEY')) throw new Error('VAPID_PUBLIC_KEY secret is missing.');
+  if (!Deno.env.get('VAPID_PRIVATE_KEY')) throw new Error('VAPID_PRIVATE_KEY secret is missing.');
+  webpush.setVapidDetails(subject, Deno.env.get('VAPID_PUBLIC_KEY')!, Deno.env.get('VAPID_PRIVATE_KEY')!);
+} catch (e) {
+  vapidError = (e as Error).message;
+  console.error('VAPID setup failed:', vapidError);
+}
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false },
 });
@@ -45,31 +54,60 @@ const send = (s: Sub, payload: unknown) =>
   webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(payload), { TTL: 3600 });
 const gone = (e: unknown) => [404, 410].includes((e as { statusCode?: number }).statusCode ?? 0);
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const json = (body: unknown, status = 200) => Response.json(body, { status, headers: CORS });
+
 async function sendTest(req: Request) {
+  if (vapidError) return json({ error: 'setup', message: vapidError }, 500);
+  let delay = 0;
+  try { delay = Math.max(0, Math.min(30, Math.round(Number((await req.json())?.delay) || 0))); } catch { /* no body */ }
   const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
   const { data } = token ? await db.auth.getUser(token) : { data: { user: null } };
   const user = data?.user;
   if (!user) return new Response('Unauthorized', { status: 401, headers: CORS });
-  const { data: subs } = await db.from('push_subscriptions').select('*').eq('user_id', user.id);
-  let sent = 0, failed = 0;
-  for (const s of subs ?? []) {
-    try { await send(s, TEST_MESSAGE); sent++; }
-    catch (e) {
-      if (gone(e)) await db.from('push_subscriptions').delete().eq('id', s.id);
-      failed++;
-      console.error('test push failed', (e as { statusCode?: number }).statusCode, (e as Error).message);
+  const { data: subs, error } = await db.from('push_subscriptions').select('*').eq('user_id', user.id);
+  if (error) return json({ error: 'db', message: error.message }, 500);
+
+  const deliver = async () => {
+    if (delay) await sleep(delay * 1000);
+    let sent = 0, failed = 0;
+    for (const s of subs ?? []) {
+      try { await send(s, TEST_MESSAGE); sent++; }
+      catch (e) {
+        if (gone(e)) await db.from('push_subscriptions').delete().eq('id', s.id);
+        failed++;
+        console.error('test push failed', (e as { statusCode?: number }).statusCode, (e as Error).message);
+      }
     }
-  }
-  return Response.json({ test: true, devices: subs?.length ?? 0, sent, failed }, { headers: CORS });
+    console.log(`test push: ${sent} sent, ${failed} failed, after ${delay}s`);
+    return { sent, failed };
+  };
+
+  if (!delay || !subs?.length) return json({ test: true, devices: subs?.length ?? 0, ...(await deliver()) });
+  // Answer now and keep the function alive in the background until the delayed send is done.
+  // deno-lint-ignore no-explicit-any
+  const rt = (globalThis as any).EdgeRuntime;
+  if (rt?.waitUntil) { rt.waitUntil(deliver()); return json({ test: true, devices: subs.length, scheduled: true, delaySeconds: delay }); }
+  return json({ test: true, devices: subs.length, ...(await deliver()) });
 }
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+  try {
+    return await handle(req);
+  } catch (e) {
+    console.error('send-reminders crashed', e);
+    return json({ error: 'crash', message: (e as Error).message }, 500);
+  }
+});
+
+async function handle(req: Request) {
   if (!CRON_SECRET || req.headers.get('x-cron-secret') !== CRON_SECRET) {
     return sendTest(req); // not the scheduler: only a signed-in user's own test is allowed
   }
   const { data: subs, error } = await db.from('push_subscriptions').select('*');
   if (error) return new Response(error.message, { status: 500 });
+  if (vapidError) return new Response(vapidError, { status: 500 });
 
   let sent = 0, removed = 0, failed = 0;
   for (const s of subs ?? []) {
@@ -96,4 +134,4 @@ Deno.serve(async (req) => {
     }
   }
   return Response.json({ checked: subs?.length ?? 0, sent, removed, failed });
-});
+}
