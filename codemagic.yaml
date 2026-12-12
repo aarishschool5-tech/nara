@@ -1,0 +1,38 @@
+# Codemagic: builds the Nara iPhone app on a Mac in the cloud and uploads it to TestFlight.
+# Start a build in Codemagic → Nara → "Start new build" → workflow "Nara iPhone → TestFlight".
+# Setup steps: APP_STORE.md → "Building without a Mac (Codemagic)".
+workflows:
+  ios-testflight:
+    name: Nara iPhone → TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    integrations:
+      app_store_connect: nara          # the App Store Connect API key added in Codemagic, named exactly "nara"
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.aarishsharma.nara
+      node: 22
+      xcode: latest
+    triggering:
+      events: []                       # builds only start when you press "Start new build"
+    scripts:
+      - name: Install packages
+        script: npm ci
+      - name: Build the web app and copy it into the iPhone project
+        script: npm run ios:sync
+      - name: Use the signing certificate and profile
+        script: xcode-project use-profiles
+      - name: Give this build a new build number
+        script: |
+          cd ios/App
+          agvtool new-version -all $BUILD_NUMBER
+      - name: Build the app
+        script: xcode-project build-ipa --project "ios/App/App.xcodeproj" --scheme "App"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true

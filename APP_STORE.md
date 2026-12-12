@@ -114,6 +114,20 @@ In Xcode:
 4. To test buying Plus without paying, use a **Sandbox account** (App Store Connect → Users and Access → Sandbox).
 5. When it works: **Product → Archive → Distribute App → App Store Connect → Upload**.
 
+## Part 6b · Building without a Mac (Codemagic)
+
+Codemagic builds the app on its own Macs from GitHub, signs it with your Apple account and sends it to TestFlight. The project is already set up for it (`codemagic.yaml`). The free plan includes 500 build minutes a month, and one build takes about 15–20 minutes.
+
+1. **App Store Connect API key** (lets Codemagic sign and upload for you): App Store Connect → **Users and Access → Integrations → App Store Connect API → Team Keys → +**. Name `Codemagic`, access **App Manager**. Download the `.p8` (only once), and note its **Key ID** and the **Issuer ID** at the top of the page. Keep the file private.
+2. **Codemagic account:** codemagic.io → sign up **with GitHub**, and allow access to the `nara` repository. Then **Add application → GitHub → nara**. It finds `codemagic.yaml` on its own.
+3. **Connect Apple:** Codemagic → **Team settings** (or Personal account) → **Integrations → Developer Portal → Connect**. Name it exactly **`nara`**, enter the Issuer ID and Key ID, and upload the `.p8` from step 1.
+4. **Signing certificate:** Codemagic → **Code signing identities → iOS certificates → Generate certificate**. Choose the `nara` key and **Apple Distribution**. Save the password it shows somewhere private.
+5. **Provisioning profile:** developer.apple.com → **Profiles → +** → **App Store Connect** (under Distribution) → App ID `com.aarishsharma.nara` → pick the certificate Codemagic just made → name it `Nara App Store` → Generate. Then in Codemagic → **Code signing identities → iOS provisioning profiles → Fetch profiles**, tick `Nara App Store` and download it into Codemagic.
+6. **Build:** Codemagic → Nara → **Start new build** → workflow **Nara iPhone → TestFlight** → Start.
+7. **TestFlight:** about 15 minutes after the build finishes, it appears in App Store Connect → your app → **TestFlight**. Create an **Internal Testing** group, add yourself, and install the **TestFlight** app on your iPhone. Nara shows up there.
+
+To test purchases without paying, add a **Sandbox** tester (App Store Connect → Users and Access → Sandbox) and sign in with it when the purchase sheet appears. To ship a new version, push to GitHub and press Start new build again.
+
 ## Part 7 · Submitting
 
 In App Store Connect, fill in:
