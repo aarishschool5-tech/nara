@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.2.1';
+const APP_VERSION = '1.3.0';
 
 /* ---------- Small helpers ---------- */
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -616,7 +616,13 @@ const ICON = {
   profile: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.4-4 4.4-6 8-6s6.6 2 8 6"/></svg>',
   settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 6h11M18 6h3M3 12h4M11 12h10M3 18h13M20 18h1"/><rect x="14" y="4" width="4" height="4"/><rect x="7" y="10" width="4" height="4"/><rect x="16" y="16" width="4" height="4"/></svg>',
   camera: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="7" width="18" height="13"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8.5 7l1.5-3h4l1.5 3"/></svg>',
+  ask: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3.5 4.5h17v12h-9l-5 4v-4h-3z"/><path d="M12 7.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/></svg>',
+  lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>',
+  spark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></svg>',
 };
+// Top-right of every tab screen: the person icon opens Profile (Settings lives inside it).
+const profileBtn = () => `<a class="icon-btn" href="#/profile" aria-label="Profile and settings">${ICON.profile}</a>`;
+const topbar = () => `<div class="topbar"><span class="wordmark sm" aria-hidden="true">NARA</span>${profileBtn()}</div>`;
 
 let toastTimer;
 function toast(msg) {
@@ -635,14 +641,15 @@ const blobUrl = (blob) => { const u = URL.createObjectURL(blob); objectUrls.push
 function render(html, { tabbar = null, full = false } = {}) {
   const m = main();
   m.className = full ? 'full' : (tabbar ? 'with-tabbar' : '');
+  document.documentElement.classList.toggle('canvas', !!tabbar);
   m.innerHTML = full ? html : `<div class="screen">${html}</div>`;
   const nav = $('#tabbar');
   if (tabbar) {
-    const items = [['home', 'Home'], ['routine', 'Routine'], ['learn', 'Learn'], ['progress', 'Progress'], ['profile', 'Profile']];
+    const items = [['home', 'Home'], ['routine', 'Routine'], ['ask', 'Ask'], ['learn', 'Learn'], ['progress', 'Progress']];
     nav.innerHTML = `<ul>${items.map(([k, l]) => `<li><a href="#/${k}" ${tabbar === k ? 'aria-current="page"' : ''}>${ICON[k]}<span>${l}</span></a></li>`).join('')}</ul>`;
     nav.hidden = false;
   } else { nav.hidden = true; nav.innerHTML = ''; }
-  window.scrollTo(0, 0);
+  window.scrollTo(0, 0); m.scrollTop = 0;
   const h = m.querySelector('h1');
   if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); }
   else m.focus({ preventScroll: true });
@@ -1261,7 +1268,7 @@ function mountRoutine(container, onChange) {
             </span>
           </label></li>`).join('')}
       </ul>
-      <p class="routine-status ${coreDone ? 'ok' : ''}" role="status">${coreDone ? 'Core steps done. Today counts toward your streak.' : `Check off ${CORE_STEPS.length - CORE_STEPS.filter((c) => today.includes(c)).length} more core step${CORE_STEPS.length - CORE_STEPS.filter((c) => today.includes(c)).length === 1 ? '' : 's'} (morning cleanse, moisturize, SPF) to count today.`}</p>`;
+      <p class="routine-status ${coreDone ? 'ok' : ''}" role="status">${coreStatus(today)}</p>`;
     $$('.tab', container).forEach((t) => t.addEventListener('click', () => { routineTab = t.dataset.t; draw(); $(`#tab-${routineTab}`, container).focus(); }));
     $$('.tab', container).forEach((t) => t.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { routineTab = routineTab === 'am' ? 'pm' : 'am'; draw(); $(`#tab-${routineTab}`, container).focus(); } }));
     $$('input[type=checkbox]', container).forEach((cb) => cb.addEventListener('change', () => {
@@ -1269,10 +1276,8 @@ function mountRoutine(container, onChange) {
       toggleStep(cb.dataset.id, cb.checked);
       const nowDone = isDayDone(getChecks()[todayKey()]);
       const status = $('.routine-status', container);
-      const t = getChecks()[todayKey()] || [];
-      const left = CORE_STEPS.filter((c) => !t.includes(c)).length;
       status.className = 'routine-status' + (nowDone ? ' ok' : '');
-      status.textContent = nowDone ? 'Core steps done. Today counts toward your streak.' : `Check off ${left} more core step${left === 1 ? '' : 's'} (morning cleanse, moisturize, SPF) to count today.`;
+      status.textContent = coreStatus(getChecks()[todayKey()] || []);
       if (nowDone && !wasDone) toast(`Today counted. ${streakInfo().current} day streak.`);
       onChange && onChange();
     }));
@@ -1280,9 +1285,14 @@ function mountRoutine(container, onChange) {
   draw();
 }
 
+function coreStatus(today) {
+  const n = CORE_STEPS.filter((c) => today.includes(c)).length;
+  return n === CORE_STEPS.length ? 'Today counted ✓' : `${n} of ${CORE_STEPS.length} core steps · today counts at ${CORE_STEPS.length}`;
+}
+
 /* ---- Shared: streak + calendar ---- */
 let calMonth = null;
-function mountStreak(container, photoDates) {
+function mountStreak(container, photoDates, { calendarOnly = false } = {}) {
   const now = new Date();
   if (!calMonth) calMonth = { y: now.getFullYear(), m: now.getMonth() };
   const draw = () => {
@@ -1317,15 +1327,15 @@ function mountStreak(container, photoDates) {
       cells += `<span class="${cls.join(' ')}" role="gridcell" aria-label="${lab}">${d}</span>`;
     }
     container.innerHTML = `
-      <div class="streak-grid">
-        <div class="streak-num">
+      <div class="streak-grid ${calendarOnly ? 'cal-only' : ''}">
+        ${calendarOnly ? '' : `<div class="streak-num">
           <span class="big" aria-hidden="true">${current}</span>
           <div class="meta">
             <p class="label ink what">${current === 1 ? 'day streak' : 'day streak'}</p>
             <p class="best">Best: ${best}</p>
           </div>
           <span class="visually-hidden">Current streak ${current} days. Best ${best} days.</span>
-        </div>
+        </div>`}
         <div>
           <div class="cal-head">
             <button class="icon-btn" id="prevM" aria-label="Previous month">${ICON.back}</button>
@@ -1354,7 +1364,7 @@ function captureCard(onSaved) {
       <span class="cam">${ICON.camera}</span>
       <span class="grow">
         <span class="h3 serif" style="display:block">Capture today's skin</span>
-        <span class="small muted" style="display:block">Optional · stored only on this device</span>
+        <span class="small muted" style="display:block">Optional · stays on this device</span>
       </span>
       <input type="file" id="photoIn" accept="image/*" capture="user" aria-label="Capture today's skin photo">
     </label>`;
@@ -1397,12 +1407,9 @@ function productArt(x) {
 function productsSection(p) {
   const exclude = excludedFlags(p);
   const list = (window.NARA_PRODUCTS[p.type] || []).filter((x) => !x.flags.some((f) => exclude.has(f)));
-  const hidden = (window.NARA_PRODUCTS[p.type] || []).length - list.length;
   return `
-    <section class="section">
-      <p class="label">Examples, not sponsored</p>
-      <div class="section-head mt1"><h2 class="h2">Products for ${p.personalized ? `${esc(p.label.toLowerCase())} skin` : 'balanced skin'}</h2></div>
-      ${hidden ? `<p class="small muted" style="margin-bottom:16px">${hidden} example${hidden === 1 ? '' : 's'} hidden to suit your skin's needs.</p>` : ''}
+    <section class="panel">
+      <div class="panel-head"><h2>Products for ${p.personalized ? `${esc(p.label.toLowerCase())} skin` : 'balanced skin'}</h2><span class="chip">Not sponsored</span></div>
       <div class="products" role="list">
         ${list.map((x) => `
           <article class="product" role="listitem">
@@ -1414,7 +1421,6 @@ function productsSection(p) {
             <a class="shop" href="${productUrl(x)}" target="_blank" rel="noopener noreferrer">View on Amazon <span aria-hidden="true">↗</span><span class="visually-hidden"> (${esc(x.name)}, opens in a new tab)</span></a>
           </article>`).join('')}
       </div>
-      <p class="small muted mt1">Links open an Amazon search in a new tab. Nara earns nothing from them and shares nothing with Amazon. Formulas change; always check the current label and patch test.</p>
     </section>`;
 }
 
@@ -1433,26 +1439,28 @@ async function viewHome(token) {
     <header class="greet">
       <div>
         <h1>${greet}, ${esc(user.firstName)}</h1>
-        <p class="date-caps">${esc(dateStr)}</p>
+        <p class="date-caps">${esc(dateStr)}${p.personalized ? ` · <span class="accent">${esc(p.label)}</span>` : ''}</p>
       </div>
-      <a class="icon-btn" href="#/settings" aria-label="Settings">${ICON.settings}</a>
+      ${profileBtn()}
     </header>
 
     ${!p.personalized ? `
-    <a class="banner mt3" href="#/quiz/${firstUnanswered()}">
+    <a class="banner panel" href="#/quiz/${firstUnanswered()}">
       <span><strong>Finish your skin quiz to personalize your routine</strong><br><span class="small muted">${Object.keys(getAnswers()).length ? `Pick up at question ${firstUnanswered()} of ${TOTAL_Q}.` : 'Twelve questions, two minutes.'}</span></span>
       <span class="arrow" aria-hidden="true">→</span>
-    </a>` : `<p class="label mt2">Skin type · <span class="accent">${esc(p.label)}</span></p>`}
+    </a>` : ''}
 
-    <section class="card streak" id="streak" aria-label="Streak and consistency"></section>
+    <section class="panel streak" id="streak" aria-label="Streak and consistency"></section>
 
-    <section class="section">
-      <div class="section-head"><h2 class="h2">Today's routine</h2>${p.personalized ? '' : '<span class="label">Starter</span>'}</div>
+    ${analysisCard()}
+
+    <section class="panel">
+      <div class="panel-head"><h2>Today's routine</h2>${p.personalized ? '' : '<span class="chip">Starter</span>'}</div>
       <div id="routine"></div>
     </section>
 
-    <section class="section">
-      <div class="section-head"><h2 class="h2">Daily skin photo</h2><a class="link-btn underline" href="#/progress">All</a></div>
+    <section class="panel">
+      <div class="panel-head"><h2>Daily skin photo</h2><a class="link-btn underline" href="#/progress">All</a></div>
       ${captureCard()}
       ${recent.length ? `<div class="strip" aria-label="Recent photos">${recent.map((ph) => `<a href="#/compare/${ph.date}" class="thumb"><img src="${blobUrl(ph.blob)}" alt="Skin photo from ${fmtDate(ph.date, { day: 'numeric', month: 'long' })}"><span>${fmtDate(ph.date)}</span></a>`).join('')}</div>` : ''}
     </section>
@@ -1471,27 +1479,29 @@ function viewRoutine() {
   const info = TYPE_INFO[p.type];
   const notes = conditionNotes(p);
   render(`
-    <div class="topbar"><span class="wordmark sm" aria-hidden="true">NARA</span><a class="icon-btn" href="#/settings" aria-label="Settings">${ICON.settings}</a></div>
-    <p class="label">${p.personalized ? `Tailored for ${esc(p.label)}` : 'Starter routine'}</p>
-    <h1 class="h1 mt1">Your routine</h1>
-    ${!p.personalized ? `<a class="banner mt3" href="#/quiz/${firstUnanswered()}"><span><strong>Finish your skin quiz to personalize your routine</strong></span><span class="arrow" aria-hidden="true">→</span></a>` : ''}
-    <div id="routine" class="mt3"></div>
-    <section class="section" id="reminders">
-      <div class="section-head"><h2 class="h2">Reminders</h2></div>
+    ${topbar()}
+    <header class="page-head">
+      <h1 class="h1">Your routine</h1>
+      <p class="sub">${p.personalized ? `Tailored for ${esc(p.label.toLowerCase())} skin` : 'A gentle starter routine'}</p>
+    </header>
+    ${!p.personalized ? `<a class="banner panel" href="#/quiz/${firstUnanswered()}"><span><strong>Finish your skin quiz to personalize your routine</strong></span><span class="arrow" aria-hidden="true">→</span></a>` : ''}
+    <section class="panel" aria-label="Today's routine"><div id="routine"></div></section>
+    <section class="panel" id="reminders">
+      <div class="panel-head"><h2>Reminders</h2></div>
       ${reminderBody()}
     </section>
-    <section class="section">
-      <div class="section-head"><h2 class="h2">How to approach your care</h2></div>
+    <section class="panel">
+      <div class="panel-head"><h2>How to approach your care</h2></div>
       <ol class="principles">${info.principles.map(([a, b], i) => `<li><span class="n">${pad(i + 1)}</span><span><b>${esc(a)}</b>${esc(b)}</span></li>`).join('')}</ol>
     </section>
-    ${notes.length ? `<section class="section"><div class="section-head"><h2 class="h2">Adjusted for you</h2></div>
+    ${notes.length ? `<section class="panel"><div class="panel-head"><h2>Adjusted for you</h2></div>
       <ol class="principles">${notes.map(([a, b], i) => `<li><span class="n">${pad(i + 1)}</span><span><b>${esc(a)}</b>${esc(b)}</span></li>`).join('')}</ol>
       <p class="note mt3">${NOT_MEDICAL}</p></section>` : ''}
-    <section class="section">
-      <div class="section-head"><h2 class="h2">A few ground rules</h2></div>
+    <section class="panel">
+      <div class="panel-head"><h2>Ground rules</h2></div>
       <ol class="principles">
         <li><span class="n">01</span><span><b>Core steps count.</b>Morning cleanse, moisturize and SPF mark the day on your calendar.</span></li>
-        <li><span class="n">02</span><span><b>Thin to thick.</b>Apply watery textures first, creams last, SPF on top in the morning.</span></li>
+        <li><span class="n">02</span><span><b>Thin to thick.</b>Watery textures first, creams last, SPF on top in the morning.</span></li>
         <li><span class="n">03</span><span><b>One new product at a time.</b>Give each two weeks before adding another.</span></li>
       </ol>
     </section>`, { tabbar: 'routine' });
@@ -1509,8 +1519,8 @@ function viewLearn(section) {
   let body = '';
   if (sec === 'research') {
     body = `
-      <p class="lede">Real studies, in plain language. Each one lists where it was published, so you can look it up.</p>
-      <div class="accs mt3">${L.research.map((r) => `
+      <p class="panel-lede">Real studies in plain language, with where each was published.</p>
+      <div class="accs">${L.research.map((r) => `
         <details class="acc">
           <summary><span><span class="acc-title">${esc(r.title)}</span><span class="acc-meta">${esc(r.source)}</span></span></summary>
           <div class="acc-body"><p>${esc(r.summary)}</p><p class="note mt2">${esc(r.takeaway)}</p></div>
@@ -1518,8 +1528,8 @@ function viewLearn(section) {
       </div>`;
   } else if (sec === 'habits') {
     body = `
-      <p class="lede">Skin care doesn't stop at the bathroom sink. These everyday habits show up on your face, for better or worse.</p>
-      <div class="accs mt3">${L.habits.map((h) => `
+      <p class="panel-lede">Everyday habits that show up on your face, for better or worse.</p>
+      <div class="accs">${L.habits.map((h) => `
         <details class="acc">
           <summary><span><span class="acc-title">${esc(h.title)}</span></span></summary>
           <div class="acc-body"><p class="label ink">Why it matters</p><p class="mt1">${esc(h.why)}</p><p class="label ink mt2">Do this</p><p class="mt1">${esc(h.doThis)}</p></div>
@@ -1527,12 +1537,12 @@ function viewLearn(section) {
       </div>`;
   } else {
     body = `
-      <p class="lede">What's actually in the bottle, down to the molecule, and how it changes your skin.</p>
-      <div class="card quiet mt3">
-        <p class="label ink">The basics</p>
-        <ul class="basics">${L.basics.map(([a, b]) => `<li><b>${esc(a)}</b> ${esc(b)}</li>`).join('')}</ul>
-      </div>
-      <div class="accs mt3">${L.ingredients.map((i) => `
+      <p class="panel-lede">What's in the bottle, down to the molecule.</p>
+      <div class="accs">
+        <details class="acc">
+          <summary><span><span class="acc-title">The basics</span><span class="acc-meta">Actives, pH, percentages and patch tests</span></span></summary>
+          <div class="acc-body"><ul class="basics">${L.basics.map(([a, b]) => `<li><b>${esc(a)}</b> ${esc(b)}</li>`).join('')}</ul></div>
+        </details>${L.ingredients.map((i) => `
         <details class="acc">
           <summary><span>
             <span class="acc-title">${esc(i.name)}${forYou(i.types) ? ' <span class="tag core">For your skin</span>' : ''}</span>
@@ -1547,14 +1557,16 @@ function viewLearn(section) {
       </div>`;
   }
   render(`
-    <div class="topbar"><span class="wordmark sm" aria-hidden="true">NARA</span><a class="icon-btn" href="#/settings" aria-label="Settings">${ICON.settings}</a></div>
-    <p class="label">Learn</p>
-    <h1 class="h1 mt1">The science of your skin</h1>
-    <nav class="seg mt3" aria-label="Learn sections">
+    ${topbar()}
+    <header class="page-head">
+      <h1 class="h1">Learn</h1>
+      <p class="sub">The science behind your skin</p>
+    </header>
+    <nav class="seg" aria-label="Learn sections">
       ${LEARN_TABS.map(([k, l]) => `<a href="#/learn/${k}" ${k === sec ? 'aria-current="page"' : ''}>${l}</a>`).join('')}
     </nav>
-    <div class="mt4">${body}</div>
-    <p class="small muted mt4">General education, not medical advice. Last reviewed ${esc(L.reviewed)}.</p>`, { tabbar: 'learn' });
+    <section class="panel">${body}</section>
+    <p class="fine">General education, not medical advice. Reviewed ${esc(L.reviewed)}.</p>`, { tabbar: 'learn' });
   $$('.seg a').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); go(a.getAttribute('href'), true); }));
 }
 
@@ -1563,17 +1575,33 @@ async function viewProgress(token) {
   const photos = await Photos.list().catch(() => []);
   if (token !== routeToken) return;
   const list = photos.slice().reverse();
+  const photoDates = new Set(photos.map((p) => p.date));
+  const st = streakInfo();
+  const days30 = [...Array(30)].map((_, i) => dkey(addDays(new Date(), -i)));
+  const rate30 = Math.round((days30.filter((k) => st.done.has(k)).length / 30) * 100);
   render(`
-    <div class="topbar"><span class="wordmark sm" aria-hidden="true">NARA</span><a class="icon-btn" href="#/settings" aria-label="Settings">${ICON.settings}</a></div>
-    <p class="label">Progress</p>
-    <h1 class="h1 mt1">Your skin, over time</h1>
-    <p class="lede mt2">Same light, same angle, no makeup. Change shows up slowly, which is exactly why it is worth recording.</p>
-    <div class="mt4">${captureCard()}</div>
-    <section class="section">
-      <div class="section-head"><h2 class="h2">${list.length} photo${list.length === 1 ? '' : 's'}</h2>${list.length > 1 ? '<span class="label">Tap to compare</span>' : ''}</div>
-      ${list.length ? `<div class="photo-grid">${list.map((ph) => `<a href="#/compare/${ph.date}"><img src="${blobUrl(ph.blob)}" alt="Skin photo from ${fmtDate(ph.date, { day: 'numeric', month: 'long', year: 'numeric' })}"><span>${fmtDate(ph.date, { day: 'numeric', month: 'short', year: 'numeric' })}</span></a>`).join('')}</div>`
-        : '<div class="card quiet"><p class="muted">No photos yet. Your first one becomes the baseline everything else is compared to.</p></div>'}
+    ${topbar()}
+    <header class="page-head">
+      <h1 class="h1">Progress</h1>
+      <p class="sub">Your consistency and your skin, over time</p>
+    </header>
+    <div class="stats">
+      <div class="stat"><b>${st.current}</b><span>Day streak</span></div>
+      <div class="stat"><b>${st.best}</b><span>Best streak</span></div>
+      <div class="stat"><b>${st.done.size}</b><span>Days done</span></div>
+      <div class="stat"><b>${rate30}%</b><span>Last 30 days</span></div>
+    </div>
+    <section class="panel" aria-label="Consistency calendar">
+      <div class="panel-head"><h2>History</h2></div>
+      <div id="history"></div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>Photos</h2>${list.length > 1 ? '<span class="chip">Tap to compare</span>' : ''}</div>
+      ${captureCard()}
+      ${list.length ? `<div class="photo-grid mt2">${list.map((ph) => `<a href="#/compare/${ph.date}"><img src="${blobUrl(ph.blob)}" alt="Skin photo from ${fmtDate(ph.date, { day: 'numeric', month: 'long', year: 'numeric' })}"><span>${fmtDate(ph.date, { day: 'numeric', month: 'short', year: 'numeric' })}</span></a>`).join('')}</div>`
+        : '<p class="small muted mt2">Same light, same angle, no makeup. Your first photo becomes the baseline.</p>'}
     </section>`, { tabbar: 'progress' });
+  mountStreak($('#history'), photoDates, { calendarOnly: true });
   bindCapture(() => route());
 }
 
@@ -1613,23 +1641,31 @@ function viewProfile() {
   const u = me();
   const p = skinProfile();
   render(`
-    <div class="topbar"><span class="wordmark sm" aria-hidden="true">NARA</span><a class="icon-btn" href="#/settings" aria-label="Settings">${ICON.settings}</a></div>
-    <p class="label">Profile</p>
-    <h1 class="display mt1">${esc(u.firstName)}</h1>
-    <p class="muted mt1">${esc(u.email)}</p>
-    <dl class="kv mt4 card">
-      <dt>Skin type</dt><dd>${p.personalized ? esc(p.label) : 'Not yet known'}</dd>
-      <dt>Goals</dt><dd>${u.goals?.length ? u.goals.map(esc).join(', ') : '—'}</dd>
-      <dt>Current streak</dt><dd>${streakInfo().current} days</dd>
-      <dt>Member since</dt><dd>${new Date(u.createdAt).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</dd>
-    </dl>
-    <ul class="list mt4">
-      ${p.personalized ? `<li><a href="#/results">Your skin results <span class="chev">→</span></a></li>` : `<li><a href="#/quiz/${firstUnanswered()}">Finish the skin quiz <span class="chev">→</span></a></li>`}
-      <li><button id="retake">Retake the quiz <span class="chev">→</span></button></li>
-      <li><a href="#/settings">Settings &amp; privacy <span class="chev">→</span></a></li>
-      <li><a href="#/privacy">Privacy Notice <span class="chev">→</span></a></li>
-      <li><button id="logout">Log out <span class="chev">→</span></button></li>
-    </ul>`, { tabbar: 'profile' });
+    <div class="topbar"><a class="icon-btn" href="#/home" id="back" aria-label="Back">${ICON.back}</a><span class="label">Profile</span><span style="width:44px"></span></div>
+    <header class="page-head">
+      <h1 class="display">${esc(u.firstName)}</h1>
+      <p class="sub">${esc(u.email)}</p>
+    </header>
+    <section class="panel">
+      <dl class="kv">
+        <dt>Skin type</dt><dd>${p.personalized ? esc(p.label) : 'Not yet known'}</dd>
+        <dt>Goals</dt><dd>${u.goals?.length ? u.goals.map(esc).join(', ') : '—'}</dd>
+        <dt>Current streak</dt><dd>${streakInfo().current} days</dd>
+        <dt>Plan</dt><dd>${isPlus() ? 'Nara Plus' : 'Free'}</dd>
+        <dt>Member since</dt><dd>${new Date(u.createdAt).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</dd>
+      </dl>
+    </section>
+    <section class="panel">
+      <ul class="list">
+        ${p.personalized ? `<li><a href="#/results">Your skin results <span class="chev">→</span></a></li>` : `<li><a href="#/quiz/${firstUnanswered()}">Finish the skin quiz <span class="chev">→</span></a></li>`}
+        <li><button id="retake">Retake the quiz <span class="chev">→</span></button></li>
+        <li><a href="#/plus">Nara Plus <span class="chev">→</span></a></li>
+        <li><a href="#/settings">Settings &amp; privacy <span class="chev">→</span></a></li>
+        <li><a href="#/privacy">Privacy Notice <span class="chev">→</span></a></li>
+        <li><button id="logout">Log out <span class="chev">→</span></button></li>
+      </ul>
+    </section>`, { tabbar: 'profile' });
+  $('#back').addEventListener('click', (e) => { e.preventDefault(); history.length > 1 ? history.back() : go('#/home'); });
   $('#retake').addEventListener('click', () => {
     if (!confirm('Retake the quiz? Your previous answers will be cleared.')) return;
     U.del('answers'); U.del('results'); U.del('q10'); U.set('quizPos', 1);
@@ -1638,16 +1674,265 @@ function viewProfile() {
   $('#logout').addEventListener('click', logout);
 }
 
+/* ==========================================================================
+   Ask Nara · routine analysis · Nara Plus
+   Plus can't be bought yet: isPlus() is a per-device flag (Settings → Demo and testing).
+   The free plan gets one routine analysis. The app never says so up front.
+   ========================================================================== */
+const isPlus = () => U.get('plus') === true;
+const FREE_ANALYSES = 1;
+const canAnalyze = () => isPlus() || U.get('analysisUses', 0) < FREE_ANALYSES;
+
+function analysisCard() {
+  const last = U.get('analysis');
+  return `
+    <a class="panel dark feature" href="#/analysis">
+      <span class="feature-icon">${ICON.spark}</span>
+      <span class="grow">
+        <span class="feature-title">Current routine analysis</span>
+        <span class="feature-sub">${last ? `Last run ${fmtDate(last.date, { day: 'numeric', month: 'long' })} · score ${last.score}` : "See what's working, what you skip and your next three moves."}</span>
+      </span>
+      <span class="arrow" aria-hidden="true">→</span>
+    </a>`;
+}
+
+/* ---- The analysis itself: runs on this device from check-ins, quiz answers and photos ---- */
+function analyzeRoutine(photos) {
+  const p = skinProfile();
+  const routine = buildRoutine(p);
+  const checks = getChecks();
+  const a = getAnswers();
+  const today = new Date();
+  const created = me()?.createdAt ? new Date(me().createdAt) : today;
+  const firstCheck = Object.keys(checks).sort()[0];
+  const start = [created, firstCheck ? parseKey(firstCheck) : today].reduce((x, y) => (x < y ? x : y));
+  const windowDays = Math.max(1, Math.min(30, Math.round((today - start) / 864e5) + 1));
+  const days = [...Array(windowDays)].map((_, i) => dkey(addDays(today, -i)));
+  const has = (k, id) => (checks[k] || []).includes(id);
+  const rate = (id) => days.filter((k) => has(k, id)).length / windowDays;
+  const pctOf = (x) => Math.round(x * 100);
+
+  const done = days.filter((k) => isDayDone(checks[k]));
+  const consistency = done.length / windowDays;
+  const spf = rate('am-spf');
+  const evening = days.filter((k) => (checks[k] || []).some((id) => id.startsWith('pm-'))).length / windowDays;
+  const morning = days.filter((k) => (checks[k] || []).some((id) => id.startsWith('am-'))).length / windowDays;
+  const logged = days.filter((k) => (checks[k] || []).length).length;
+
+  // Habits from the quiz (neutral when unanswered)
+  const hab = [];
+  if (a[7] !== undefined) hab.push([1, 0.6, 0.25, 0][a[7]] ?? 0.5);       // sunscreen
+  if (a[4] !== undefined) hab.push([1, 0.5, 0.15, 0.4][a[4]] ?? 0.5);      // bed without washing
+  if (a[10] !== undefined) hab.push([1, 0.6, 0.2][a[10]] ?? 0.5);          // sleep and water
+  if (a[11] !== undefined) hab.push([0.2, 0.6, 1][a[11]] ?? 0.5);          // touching face
+  const habits = hab.length ? hab.reduce((x, y) => x + y, 0) / hab.length : 0.5;
+
+  const bars = [
+    ['Consistency', consistency],
+    ['Sun protection', logged ? spf : (a[7] === 0 ? 0.8 : 0.3)],
+    ['Evening care', evening],
+    ['Daily habits', habits],
+  ];
+  const score = Math.round(consistency * 40 + bars[1][1] * 20 + evening * 20 + habits * 20);
+
+  // What gets skipped most, and what's strongest
+  const steps = routine.am.concat(routine.pm).filter((s) => !s.optional);
+  const rated = steps.map((s) => ({ ...s, r: rate(s.id), when: s.id.startsWith('am-') ? 'morning' : 'evening' }));
+  const weakest = rated.slice().sort((x, y) => x.r - y.r)[0];
+  const strongest = rated.slice().sort((x, y) => y.r - x.r)[0];
+
+  // Weakest weekday (needs at least two weeks to mean anything)
+  let weekday = null;
+  if (windowDays >= 14) {
+    const by = [...Array(7)].map(() => [0, 0]);
+    days.forEach((k) => { const d = parseKey(k).getDay(); by[d][1]++; if (isDayDone(checks[k])) by[d][0]++; });
+    const worst = by.map(([h, n], d) => ({ d, r: n ? h / n : 1 })).sort((x, y) => x.r - y.r)[0];
+    if (worst.r < consistency - 0.15) weekday = { name: new Date(2024, 0, 7 + worst.d).toLocaleDateString('en-GB', { weekday: 'long' }), r: worst.r };
+  }
+
+  const treatPerWeek = rate('pm-treat') * 7;
+  const photosInWindow = photos.filter((ph) => days.includes(ph.date)).length;
+  const { current, best } = streakInfo();
+
+  const insights = [];
+  if (!logged) {
+    insights.push(['Nothing logged yet', 'Nara learns from your check-ins. Tick off your steps for a week and this analysis gets sharper.']);
+  } else {
+    if (strongest && strongest.r > 0) insights.push([`${strongest.name} is your strongest habit`, `You did it on ${pctOf(strongest.r)}% of days. That's the one to protect.`]);
+    if (weakest && weakest.r < 0.7) insights.push([`You skip your ${weakest.when} ${weakest.name.toLowerCase()} most`, `Only ${pctOf(weakest.r)}% of days. ${weakest.why}`]);
+    if (morning - evening > 0.25) insights.push(['Your evenings are slipping', `Mornings get your attention on ${pctOf(morning)}% of days, evenings on ${pctOf(evening)}%. Your skin does most of its repair overnight.`]);
+    if (evening - morning > 0.25) insights.push(['Your mornings are slipping', `Evenings happen on ${pctOf(evening)}% of days, mornings on ${pctOf(morning)}%. Morning is when SPF protects you.`]);
+    if (weekday) insights.push([`${weekday.name}s are your weak spot`, `You complete your routine on only ${pctOf(weekday.r)}% of ${weekday.name}s. Set a reminder for that day.`]);
+    if (['Oily', 'Combination', 'Normal'].includes(p.type) && !p.sensitive && treatPerWeek > 4) insights.push(['You may be over-treating', `About ${Math.round(treatPerWeek)} treatment nights a week. 2–3 is plenty for most skin; more can irritate.`]);
+    if (current >= 3) insights.push([`${current}-day streak`, best > current ? `Your best is ${best}. You're ${best - current} day${best - current === 1 ? '' : 's'} away from matching it.` : "That's your best yet. Keep it going."]);
+  }
+  const habit = habitNotes()[0];
+  if (habit) insights.push([habit[0], habit[1]]);
+
+  // Next moves: from the weakest areas, most impactful first
+  const moves = [];
+  if (consistency < 0.6) moves.push(['Make the core three automatic', 'Cleanse, moisturize, SPF. Same order, same spot, every morning.']);
+  if (bars[1][1] < 0.7) moves.push(['Never skip SPF', 'Keep it next to your toothbrush. It does more for your skin long-term than anything else here.']);
+  if (evening < 0.6) moves.push(['Protect your evening', 'Even a one-minute cleanse and moisturize counts. Your skin repairs overnight.']);
+  if (weakest && weakest.r < 0.5 && !moves.some((m) => m[0].includes(weakest.name))) moves.push([`Bring back your ${weakest.name.toLowerCase()}`, weakest.prod ? `Look for: ${weakest.prod}.` : weakest.why]);
+  if (photosInWindow < 4) moves.push(['Take a weekly photo', 'Same light, same angle. Change is slow, and photos make it visible.']);
+  if (habits < 0.6) moves.push(['Fix one habit', habit ? `Start with ${habit[0].toLowerCase()}. Of everything in your quiz answers, it's the quickest win.` : 'Sleep, water and clean hands show up on your skin.']);
+  moves.push(['Stay the course', 'Most products need 4–8 weeks before you can judge them.']);
+
+  const verdict = score >= 80 ? 'Your routine is in great shape.' : score >= 60 ? 'Solid, with a few gaps to close.' : score >= 40 ? 'A good start, but your skin needs more consistency.' : 'Your skin is getting less care than it needs.';
+  return {
+    date: todayKey(), score, verdict, windowDays, type: p.label || 'Not yet known',
+    bars: bars.map(([k, v]) => [k, Math.round(v * 100)]),
+    insights: insights.slice(0, 5), moves: moves.slice(0, 3),
+  };
+}
+
+function analysisReport(r) {
+  return `
+    <section class="panel dark score-card">
+      <p class="label">Routine score</p>
+      <div class="score"><span class="big">${r.score}</span><span class="of">/ 100</span></div>
+      <p class="verdict">${esc(r.verdict)}</p>
+      <p class="small">${esc(r.type)} · last ${r.windowDays} day${r.windowDays === 1 ? '' : 's'}</p>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>Breakdown</h2></div>
+      <ul class="meters">${r.bars.map(([k, v]) => `
+        <li><span class="row between"><span>${esc(k)}</span><b>${v}%</b></span>
+          <span class="meter" role="img" aria-label="${esc(k)} ${v} percent"><i style="width:${v}%"></i></span></li>`).join('')}
+      </ul>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>What we noticed</h2></div>
+      <ol class="principles">${r.insights.map(([a, b], i) => `<li><span class="n">${pad(i + 1)}</span><span><b>${esc(a)}</b>${esc(b)}</span></li>`).join('')}</ol>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>Your next three moves</h2></div>
+      <ol class="moves">${r.moves.map(([a, b]) => `<li><b>${esc(a)}</b><span>${esc(b)}</span></li>`).join('')}</ol>
+    </section>
+    <p class="fine">Based on your check-ins, quiz and photos on this device. Not medical advice.</p>`;
+}
+
+async function viewAnalysis(token, { last = false } = {}) {
+  const head = `<div class="topbar"><a class="icon-btn" href="#/ask" id="back" aria-label="Back">${ICON.back}</a><span class="label">Routine analysis</span><span style="width:44px"></span></div>`;
+  const bindBack = () => $('#back').addEventListener('click', (e) => { e.preventDefault(); history.length > 1 ? history.back() : go('#/ask'); });
+  const saved = U.get('analysis');
+
+  if (last && saved) {
+    render(`${head}<header class="page-head"><h1 class="h1">Your last analysis</h1><p class="sub">${fmtDate(saved.date, { weekday: 'long', day: 'numeric', month: 'long' })}</p></header>${analysisReport(saved)}`, { tabbar: 'ask' });
+    return bindBack();
+  }
+
+  if (!canAnalyze()) {
+    render(`${head}
+      <section class="panel out">
+        <span class="out-icon">${ICON.lock}</span>
+        <h1 class="h2">You're out of routine analyses</h1>
+        <p class="muted mt2">Your routine keeps changing, and your analysis should too. Nara Plus gives you unlimited analyses, plus Ask Nara, your personal skin guide.</p>
+        <a class="btn primary block mt3" href="#/plus">See Nara Plus</a>
+        ${saved ? `<a class="btn block mt2" href="#/analysis/last">View your last analysis</a>` : ''}
+      </section>`, { tabbar: 'ask' });
+    return bindBack();
+  }
+
+  const photos = await Photos.list().catch(() => []);
+  if (token !== routeToken) return;
+  const steps = ['Reading your check-ins', `Checking your routine against ${skinProfile().personalized ? esc(skinProfile().label.toLowerCase()) + ' skin' : 'your skin'}`, 'Looking at your habits', 'Writing your next moves'];
+  render(`${head}
+    <section class="panel analyzing" aria-live="polite">
+      <span class="spinner" aria-hidden="true"></span>
+      <h1 class="h2 mt3">Analyzing your routine</h1>
+      <ul class="ticks mt3">${steps.map((t) => `<li>${t}</li>`).join('')}</ul>
+    </section>`, { tabbar: 'ask' });
+  bindBack();
+  const lis = $$('.ticks li');
+  for (const li of lis) {
+    await wait(reduceMotion() ? 120 : 650);
+    if (token !== routeToken) return;
+    li.classList.add('on');
+  }
+  await wait(reduceMotion() ? 100 : 400);
+  if (token !== routeToken) return;
+  const r = analyzeRoutine(photos);
+  U.set('analysis', r);
+  if (!isPlus()) U.set('analysisUses', U.get('analysisUses', 0) + 1);
+  render(`${head}<header class="page-head"><h1 class="h1">Your routine, analyzed</h1><p class="sub">${fmtDate(r.date, { weekday: 'long', day: 'numeric', month: 'long' })}</p></header>${analysisReport(r)}`, { tabbar: 'ask' });
+  bindBack();
+}
+
+/* ---- Ask tab ---- */
+const ASK_SAMPLES = [
+  'Can I use vitamin C and niacinamide together?',
+  'I saw slugging online. Should I try it?',
+  'Why does my skin feel tight after cleansing?',
+];
+function viewAsk() {
+  const p = skinProfile();
+  const plus = isPlus();
+  render(`
+    ${topbar()}
+    <header class="page-head">
+      <h1 class="h1">Ask Nara</h1>
+      <p class="sub">A personal guide that knows your routine</p>
+    </header>
+
+    ${analysisCard()}
+
+    <section class="panel chat">
+      <div class="panel-head"><h2>Ask anything</h2>${plus ? '<span class="chip">Plus</span>' : `<span class="chip lock">${ICON.lock}Plus</span>`}</div>
+      <div class="convo" aria-hidden="true">
+        <p class="bubble me">I saw a TikTok about slugging. Should I try it?</p>
+        <p class="bubble nara">For ${p.personalized ? esc(p.label.toLowerCase()) : 'your'} skin, slugging can trap oil on your T-zone. Try it on your cheeks only, two nights a week, after your hyaluronic serum. Skip it on nights you use BHA.</p>
+        <p class="bubble me">What about my retinol?</p>
+      </div>
+      ${plus ? `<p class="small muted">Ask Nara is coming soon. Your Plus preview includes it as soon as it launches.</p>` : `
+      <div class="ask-lock">
+        <p><b>Questions about your routine, answered for your skin.</b> How a step works, whether something you saw online fits, what to change. Ask Nara is part of Nara Plus.</p>
+        <a class="btn primary block mt2" href="#/plus">Unlock with Nara Plus</a>
+      </div>`}
+      <div class="chips mt2">${ASK_SAMPLES.map((q) => `<a class="ask-chip" href="#/plus">${esc(q)}</a>`).join('')}</div>
+      <a class="ask-input mt2" href="#/plus"><span>Ask about your routine…</span>${ICON.lock}</a>
+    </section>`, { tabbar: 'ask' });
+}
+
+/* ---- Nara Plus ---- */
+function viewPlus() {
+  const plus = isPlus();
+  const waiting = U.get('plusWaitlist');
+  render(`
+    <div class="topbar"><a class="icon-btn" href="#/ask" id="back" aria-label="Back">${ICON.back}</a><span class="label">Nara Plus</span><span style="width:44px"></span></div>
+    <section class="panel dark plus-hero">
+      <span class="wordmark sm">NARA PLUS</span>
+      <h1 class="h1 mt3">More from your routine</h1>
+      <p class="price mt2"><b>$4.99</b> a month · or $39.99 a year</p>
+    </section>
+    <section class="panel">
+      <ul class="perks">
+        <li><b>Ask Nara</b><span>Questions answered for your skin type and your routine.</span></li>
+        <li><b>Unlimited routine analyses</b><span>Re-run it whenever your routine changes.</span></li>
+        <li><b>Product check</b><span>Find out if a product fits your skin before you buy it.</span></li>
+        <li><b>Conflict checker</b><span>Catch ingredients that shouldn't be used together.</span></li>
+        <li><b>Streak freeze</b><span>A missed day doesn't have to reset everything.</span></li>
+      </ul>
+    </section>
+    ${plus ? '<p class="fine">Plus is unlocked on this device for testing.</p>' : `
+    <button class="btn primary block mt3" id="notify" ${waiting ? 'disabled' : ''}>${waiting ? "You're on the list" : 'Notify me when Plus launches'}</button>
+    <p class="fine">Plus isn't on sale yet. You'll see it here first.</p>`}`, { tabbar: 'ask' });
+  $('#back').addEventListener('click', (e) => { e.preventDefault(); history.length > 1 ? history.back() : go('#/ask'); });
+  const n = $('#notify');
+  if (n) n.addEventListener('click', () => { U.set('plusWaitlist', true); n.disabled = true; n.textContent = "You're on the list"; toast("Noted. You'll see Plus here first when it launches."); });
+}
+
 /* ---- Settings ---- */
 function viewSettings() {
   const hasHealth = !!getConditions();
   render(`
-    <div class="topbar"><a class="icon-btn" href="#/profile" aria-label="Back to profile" id="back">${ICON.back}</a><span class="label">Settings</span><span style="width:44px"></span></div>
-    <h1 class="h1">Settings</h1>
+    <div class="topbar"><a class="icon-btn" href="#/profile" aria-label="Back" id="back">${ICON.back}</a><span class="label">Settings</span><span style="width:44px"></span></div>
+    <h1 class="h1 page-head">Settings</h1>
 
-    <section class="section">
-      <div class="section-head"><h2 class="h3">App</h2></div>
-      <dl class="kv card quiet">
+    <section class="panel">
+      <div class="panel-head"><h2>App</h2></div>
+      <dl class="kv">
         <dt>Version</dt><dd id="ver">${APP_VERSION}</dd>
         <dt>Updates</dt><dd id="swState">${'serviceWorker' in navigator ? 'Automatic' : 'Not supported'}</dd>
       </dl>
@@ -1655,18 +1940,18 @@ function viewSettings() {
     </section>
 
     ${SB.on && SB.session() ? `
-    <section class="section">
-      <div class="section-head"><h2 class="h3">Account</h2></div>
-      <dl class="kv card quiet"><dt>Signed in as</dt><dd>${esc(SB.session().user.email)}</dd><dt>Sign-in</dt><dd>Supabase</dd></dl>
+    <section class="panel">
+      <div class="panel-head"><h2>Account</h2></div>
+      <dl class="kv"><dt>Signed in as</dt><dd>${esc(SB.session().user.email)}</dd><dt>Sign-in</dt><dd>Supabase</dd></dl>
     </section>` : ''}
 
-    <section class="section" id="reminders">
-      <div class="section-head"><h2 class="h3">Reminders</h2></div>
+    <section class="panel" id="reminders">
+      <div class="panel-head"><h2>Reminders</h2></div>
       ${reminderBody({ test: true })}
     </section>
 
-    <section class="section">
-      <div class="section-head"><h2 class="h3">Privacy</h2></div>
+    <section class="panel">
+      <div class="panel-head"><h2>Privacy</h2></div>
       <p class="small muted" style="margin-bottom:16px">${SB.on ? 'Your skin data, photos and check-ins are stored on this device only.' : 'Everything Nara knows about you is stored on this device only.'}</p>
       <ul class="list">
         <li><a href="#/privacy">Privacy Notice <span class="chev">→</span></a></li>
@@ -1676,15 +1961,14 @@ function viewSettings() {
       </ul>
     </section>
 
-    <section class="section">
-      <div class="section-head"><h2 class="h3">Demo mode</h2></div>
-      <p class="small muted" style="margin-bottom:16px">Fill the past three weeks with sample check-ins to preview the calendar and streak.</p>
-      <button class="btn block" id="demo">Add 3 weeks of sample check-ins</button>
+    <section class="panel">
+      <div class="panel-head"><h2>Demo and testing</h2></div>
+      <button class="btn block sm" id="demo">Add 3 weeks of sample check-ins</button>
+      <label class="check mt2"><input type="checkbox" id="devPlus" ${isPlus() ? 'checked' : ''}><span class="box" aria-hidden="true"></span><span>Unlock Nara Plus on this device<br><span class="small muted">For testing until payments are set up.</span></span></label>
+      <button class="btn block sm mt2" id="resetAnalysis">Reset routine analysis uses</button>
     </section>
 
-    <section class="section">
-      <button class="btn primary block" id="logout">Log out</button>
-    </section>`, { tabbar: 'profile' });
+    <button class="btn primary block mt3" id="logout">Log out</button>`, { tabbar: 'profile' });
 
   $('#back').addEventListener('click', (e) => { e.preventDefault(); history.length > 1 ? history.back() : go('#/profile'); });
   $('#check').addEventListener('click', async () => {
@@ -1733,6 +2017,8 @@ function viewSettings() {
     toast('Sample check-ins added.');
     go('#/home');
   });
+  $('#devPlus').addEventListener('change', (e) => { U.set('plus', e.target.checked); toast(e.target.checked ? 'Nara Plus unlocked on this device.' : 'Back to the free plan.'); });
+  $('#resetAnalysis').addEventListener('click', () => { U.del('analysisUses'); toast('Routine analysis uses reset.'); });
   $('#logout').addEventListener('click', logout);
 }
 
@@ -1866,6 +2152,10 @@ function route() {
   if (path === '/progress') return viewProgress(token);
   if ((m = path.match(/^\/compare\/(\d{4}-\d{2}-\d{2})$/))) return viewCompare(m[1], token);
   if (path === '/profile') return viewProfile();
+  if (path === '/ask') return viewAsk();
+  if (path === '/plus') return viewPlus();
+  if (path === '/analysis') return viewAnalysis(token);
+  if (path === '/analysis/last') return viewAnalysis(token, { last: true });
   if (path === '/settings') return viewSettings();
   if (path === '/reset' && SB.on) return viewReset();
   return go(logged ? '#/home' : '#/', true);
@@ -1912,5 +2202,23 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 // turned off by touch-action in styles.css.
 ['gesturestart', 'gesturechange', 'gestureend'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault(), { passive: false }));
 document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
-// Works in installed Android apps (and fullscreen); elsewhere the manifest or the rotate screen covers it.
+// Portrait only. Installed Android apps are locked by the manifest. iPhone can't be locked from the
+// web, so on a sideways phone the page is counter-rotated (styles.css, html.rot) and looks exactly
+// as it does upright.
 try { screen.orientation?.lock?.('portrait').catch(() => {}); } catch { /* not supported */ }
+const sideways = window.matchMedia('(orientation: landscape) and (max-height: 520px) and (hover: none) and (pointer: coarse)');
+function keepPortrait() {
+  const root = document.documentElement;
+  const angle = (screen.orientation && typeof screen.orientation.angle === 'number') ? screen.orientation.angle : (window.orientation || 0);
+  const on = sideways.matches;
+  root.classList.toggle('rot', on);
+  root.classList.toggle('rot-l', on && (angle === 90 || angle === -270));
+  root.classList.toggle('rot-r', on && !(angle === 90 || angle === -270));
+  root.style.setProperty('--rw', `${window.innerWidth}px`);
+  root.style.setProperty('--rh', `${window.innerHeight}px`);
+}
+keepPortrait();
+sideways.addEventListener?.('change', keepPortrait);
+window.addEventListener('resize', keepPortrait);
+window.addEventListener('orientationchange', () => setTimeout(keepPortrait, 50));
+screen.orientation?.addEventListener?.('change', keepPortrait);
