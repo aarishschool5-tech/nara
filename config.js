@@ -13,7 +13,7 @@ window.NARA_CONFIG = {
   // Nara Plus (see APP_STORE.md). Both values are public by design.
   PLUS: {
     WEB_PURCHASE_LINK: '', // RevenueCat Web Purchase Link, e.g. 'https://pay.rev.cat/abcd1234' (web checkout)
-    IOS_API_KEY: '',       // RevenueCat Apple public SDK key, 'appl_...' (iPhone app in-app purchase)
+    IOS_API_KEY: 'appl_YepDFmOtmgDnukgnVzdigIkfvts',       // RevenueCat Apple public SDK key, 'appl_...' (iPhone app in-app purchase)
     PRICE_MONTHLY: '$4.99',
     PRICE_YEARLY: '$39.99',
     PRICE_YEARLY_MONTHLY: '$3.33',
