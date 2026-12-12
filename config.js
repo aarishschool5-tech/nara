@@ -8,5 +8,5 @@
 window.NARA_CONFIG = {
   SUPABASE_URL: 'https://gtncwponbeyvppolrhvi.supabase.co',
   SUPABASE_KEY: 'sb_publishable_xXr3Nn6bsC4H_wq4iX44TA_a4Gvdh1P',
-  VAPID_PUBLIC_KEY: '', // from tools/vapid-keys.html, for push reminders
+  VAPID_PUBLIC_KEY: 'BOS48hoV5sVXqnqqkZiYOdCqgommGI-muIX1aFHmZQ03b72Py46dtbqghWvKmgFi-_AC5SHvwF1sGMQ7CqjgP00',
 };
