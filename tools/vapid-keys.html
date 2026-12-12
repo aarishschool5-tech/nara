@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nara · Generate push keys</title>
+  <meta name="robots" content="noindex">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; font-src 'self'">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <main class="stack">
+    <p class="label">Setup tool</p>
+    <h1 class="h1">Generate push keys</h1>
+    <p class="lede">Keys are created right here in your browser with Web Crypto. This page makes no network requests, so the private values are never sent anywhere.</p>
+    <button class="btn primary block" id="gen">Generate keys</button>
+    <div id="out" hidden class="stack">
+      <label class="field"><span class="label">VAPID_PUBLIC_KEY: public, goes in config.js and in Supabase secrets</span>
+        <textarea class="input" id="pub" readonly rows="3"></textarea></label>
+      <label class="field"><span class="label">VAPID_PRIVATE_KEY: secret, Supabase secrets only</span>
+        <textarea class="input" id="priv" readonly rows="2"></textarea></label>
+      <label class="field"><span class="label">CRON_SECRET: secret, Supabase secrets and cron.sql only</span>
+        <textarea class="input" id="cron" readonly rows="2"></textarea></label>
+      <p class="note">Copy these somewhere safe, like a password manager, before closing this page. Never commit the private key or the cron secret to GitHub.</p>
+    </div>
+  </main>
+  <script src="vapid-keys.js"></script>
+</body>
+</html>

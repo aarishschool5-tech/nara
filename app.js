@@ -1,0 +1,1693 @@
+/* ==========================================================================
+   NARA — from naram: soft, smooth.
+   A static, on-device skin care prototype. No backend, no analytics, no
+   third-party scripts. All data lives in localStorage (nara:*) and IndexedDB.
+   ========================================================================== */
+'use strict';
+
+const APP_VERSION = '1.1.0';
+
+/* ---------- Small helpers ---------- */
+const $ = (sel, el = document) => el.querySelector(sel);
+const $$ = (sel, el = document) => Array.from(el.querySelectorAll(sel));
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = (n) => String(n).padStart(2, '0');
+const dkey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const parseKey = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const todayKey = () => dkey(new Date());
+const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const fmtDate = (k, opts = { day: 'numeric', month: 'short' }) => parseKey(k).toLocaleDateString('en-GB', opts);
+
+/* ---------- Storage (everything namespaced under nara:) ---------- */
+const LS = {
+  get(k, d = null) { try { const v = localStorage.getItem('nara:' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { localStorage.setItem('nara:' + k, JSON.stringify(v)); },
+  del(k) { localStorage.removeItem('nara:' + k); },
+};
+const uid = () => LS.get('session');
+const U = { // per-user keys: nara:u:<id>:<key>
+  get(k, d = null) { return LS.get(`u:${uid()}:${k}`, d); },
+  set(k, v) { LS.set(`u:${uid()}:${k}`, v); },
+  del(k) { LS.del(`u:${uid()}:${k}`); },
+};
+const accounts = () => LS.get('accounts', {});
+const me = () => accounts()[uid()] || null;
+
+/* ---------- Password hashing (Web Crypto: PBKDF2 / SHA-256 + random salt) ---------- */
+const toHex = (buf) => Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+const fromHex = (hex) => new Uint8Array(hex.match(/.{2}/g).map((h) => parseInt(h, 16)));
+async function hashPassword(password, saltHex) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: fromHex(saltHex), iterations: 150000, hash: 'SHA-256' }, key, 256);
+  return toHex(bits);
+}
+const newSalt = () => toHex(crypto.getRandomValues(new Uint8Array(16)));
+
+/* ---------- Supabase (sign-up, log-in, reminders) ----------
+ * Talks to Supabase's REST endpoints with fetch: no third-party script is loaded.
+ * Only account details (email, password, first name) and, if you opt in, reminder settings go to Supabase.
+ * Quiz answers, skin conditions, photos and check-ins never leave the device.
+ * If config.js is empty, Nara falls back to on-device accounts.
+ */
+const CFG = window.NARA_CONFIG || {};
+const SB = {
+  on: !!(CFG.SUPABASE_URL && CFG.SUPABASE_KEY),
+  url: String(CFG.SUPABASE_URL || '').replace(/\/+$/, ''),
+  redirectTo() { return location.origin + location.pathname; },
+  async req(path, { method = 'POST', body, token, query = '', headers = {} } = {}) {
+    const res = await fetch(`${this.url}${path}${query}`, {
+      method,
+      headers: { apikey: CFG.SUPABASE_KEY, 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...headers },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await res.text();
+    let data = null; try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+    if (!res.ok) {
+      const err = new Error((data && (data.msg || data.error_description || data.message || data.error)) || `Request failed (${res.status})`);
+      err.status = res.status; err.code = data && (data.error_code || data.code);
+      throw err;
+    }
+    return data;
+  },
+  session() { return LS.get('auth'); },
+  saveSession(s) {
+    const expires_at = s.expires_at || Math.floor(Date.now() / 1000) + (s.expires_in || 3600);
+    LS.set('auth', { access_token: s.access_token, refresh_token: s.refresh_token, expires_at, user: { id: s.user.id, email: s.user.email } });
+  },
+  async token() {
+    const s = this.session();
+    if (!s) throw new Error('You are signed out. Please log in again.');
+    if (s.expires_at - 60 > Date.now() / 1000) return s.access_token;
+    const fresh = await this.req('/auth/v1/token', { query: '?grant_type=refresh_token', body: { refresh_token: s.refresh_token } });
+    this.saveSession(fresh);
+    return fresh.access_token;
+  },
+  signUp(email, password, data) { return this.req('/auth/v1/signup', { query: `?redirect_to=${encodeURIComponent(this.redirectTo())}`, body: { email, password, data } }); },
+  signIn(email, password) { return this.req('/auth/v1/token', { query: '?grant_type=password', body: { email, password } }); },
+  recover(email) { return this.req('/auth/v1/recover', { query: `?redirect_to=${encodeURIComponent(this.redirectTo())}`, body: { email } }); },
+  getUser(token) { return this.req('/auth/v1/user', { method: 'GET', token }); },
+  async updatePassword(password) { return this.req('/auth/v1/user', { method: 'PUT', token: await this.token(), body: { password } }); },
+  async signOut() { try { await this.req('/auth/v1/logout', { token: await this.token() }); } catch {} LS.del('auth'); },
+  async deleteAccount() { return this.req('/rest/v1/rpc/delete_user', { token: await this.token(), body: {} }); },
+};
+
+function authMessage(e) {
+  if (e instanceof TypeError) return "Couldn't reach the server. Check your connection and try again.";
+  const c = e.code || ''; const m = e.message || '';
+  if (c === 'user_already_exists' || /already registered/i.test(m)) return 'An account with this email already exists. Try logging in.';
+  if (c === 'invalid_credentials' || /invalid login/i.test(m)) return 'That email and password do not match.';
+  if (c === 'email_not_confirmed' || /not confirmed/i.test(m)) return 'Please confirm your email first: open the link we sent you.';
+  if (c === 'over_email_send_rate_limit' || /rate limit/i.test(m)) return 'Too many emails have been sent recently. Please try again in a little while.';
+  return m || 'Something went wrong. Please try again.';
+}
+
+/* Local profile for a Supabase user (goals, date of birth etc. stay on the device). */
+function ensureLocalProfile(user) {
+  const all = accounts();
+  const email = String(user.email || '').toLowerCase();
+  const pending = LS.get(`pending:${email}`);
+  const cur = all[user.id] || {};
+  all[user.id] = {
+    id: user.id, email, remote: true, ageConfirmed13: true,
+    firstName: pending?.firstName || cur.firstName || user.user_metadata?.first_name || 'there',
+    dob: pending?.dob || cur.dob || null,
+    goals: pending?.goals || cur.goals || [],
+    createdAt: cur.createdAt || user.created_at || new Date().toISOString(),
+  };
+  LS.set('accounts', all);
+  if (pending) LS.del(`pending:${email}`);
+  LS.set('session', user.id);
+}
+const privacyLine = (cls) => `<p class="privacy-line ${cls}">${SB.on
+  ? 'Prototype: your account is secured with Supabase. Everything else stays on this device.'
+  : 'Prototype: your data stays on this device only.'}</p>`;
+
+/* ---------- Push reminders ---------- */
+const b64urlToBytes = (s) => { const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
+const Push = {
+  supported() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; },
+  available() { return SB.on && !!CFG.VAPID_PUBLIC_KEY; },
+  prefs() { return { enabled: false, amOn: true, am: '08:00', pmOn: true, pm: '21:30', ...(U.get('reminders') || {}) }; },
+  async subscription(create) {
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub && create) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlToBytes(CFG.VAPID_PUBLIC_KEY) });
+    return sub;
+  },
+  async enable(prefs) {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') throw new Error(perm === 'denied'
+      ? 'Notifications are blocked for Nara. Allow them in your browser or phone settings, then try again.'
+      : 'Notifications were not allowed.');
+    await this.save({ ...prefs, enabled: true }, await this.subscription(true));
+  },
+  async save(prefs, sub) {
+    sub = sub || await this.subscription(true);
+    const j = sub.toJSON();
+    await SB.req('/rest/v1/push_subscriptions', {
+      query: '?on_conflict=endpoint', token: await SB.token(),
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: {
+        user_id: SB.session().user.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth,
+        am_enabled: prefs.amOn, am_time: prefs.am, pm_enabled: prefs.pmOn, pm_time: prefs.pm,
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', updated_at: new Date().toISOString(),
+      },
+    });
+    U.set('reminders', prefs);
+    U.set('pushSyncedOn', todayKey());
+  },
+  async disable() {
+    U.set('reminders', { ...this.prefs(), enabled: false });
+    if (!this.supported()) return;
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = reg && await reg.pushManager.getSubscription();
+    if (!sub) return;
+    if (SB.on && SB.session()) {
+      await SB.req('/rest/v1/push_subscriptions', { method: 'DELETE', query: `?endpoint=eq.${encodeURIComponent(sub.endpoint)}`, token: await SB.token(), headers: { Prefer: 'return=minimal' } });
+    }
+    await sub.unsubscribe();
+  },
+  /* Once a day: refresh the time zone and re-create the subscription if the browser dropped it. */
+  async sync() {
+    const p = this.prefs();
+    if (!p.enabled || !this.available() || !this.supported() || Notification.permission !== 'granted') return;
+    if (U.get('pushSyncedOn') === todayKey()) return;
+    try { await this.save(p); } catch (e) { console.warn('Reminder sync failed', e); }
+  },
+};
+
+/* ---------- IndexedDB photo store ---------- */
+const Photos = {
+  _db: null,
+  open() {
+    if (this._db) return Promise.resolve(this._db);
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open('nara', 1);
+      req.onupgradeneeded = () => {
+        const store = req.result.createObjectStore('photos', { keyPath: 'id' });
+        store.createIndex('uid', 'uid');
+      };
+      req.onsuccess = () => { this._db = req.result; this._db.onversionchange = () => { this._db.close(); this._db = null; }; resolve(this._db); };
+      req.onerror = () => reject(req.error);
+    });
+  },
+  async tx(mode, fn) {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const t = db.transaction('photos', mode);
+      const result = fn(t.objectStore('photos'));
+      t.oncomplete = () => resolve(result && 'result' in result ? result.result : undefined);
+      t.onerror = () => reject(t.error);
+    });
+  },
+  put(date, blob) { return this.tx('readwrite', (s) => s.put({ id: `${uid()}:${date}`, uid: uid(), date, blob, savedAt: Date.now() })); },
+  del(date) { return this.tx('readwrite', (s) => s.delete(`${uid()}:${date}`)); },
+  async list() {
+    const all = await this.tx('readonly', (s) => s.index('uid').getAll(uid()));
+    return (all || []).sort((a, b) => a.date.localeCompare(b.date));
+  },
+  async clearUser(id) {
+    const all = await this.tx('readonly', (s) => s.index('uid').getAllKeys(id));
+    await this.tx('readwrite', (s) => (all || []).forEach((k) => s.delete(k)));
+  },
+  deleteAll() {
+    if (this._db) { this._db.close(); this._db = null; }
+    return new Promise((resolve) => { const r = indexedDB.deleteDatabase('nara'); r.onsuccess = r.onerror = r.onblocked = () => resolve(); });
+  },
+};
+
+async function compressImage(file) {
+  const MAX = 1080;
+  let source;
+  try { source = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+  catch {
+    source = await new Promise((resolve, reject) => {
+      const img = new Image(); const url = URL.createObjectURL(file);
+      img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not read image')); };
+      img.src = url;
+    });
+  }
+  const w = source.width, h = source.height;
+  const scale = Math.min(1, MAX / Math.max(w, h));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale);
+  canvas.getContext('2d').drawImage(source, 0, 0, canvas.width, canvas.height);
+  if (source.close) source.close();
+  return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Compression failed'))), 'image/jpeg', 0.8));
+}
+
+/* ==========================================================================
+   Content
+   ========================================================================== */
+const TYPES = ['Oily', 'Dry', 'Combination', 'Normal', 'Sensitive'];
+const QUESTIONS = [
+  { q: 'Wash your face, wait 30 minutes without applying anything. How does it feel?', r: 'Most people have never actually let their skin speak for itself.',
+    o: [['Tight and dry', { Dry: 2 }], ['Shiny all over', { Oily: 2 }], ['Shiny only in my T-zone', { Combination: 2 }], ['Comfortable', { Normal: 2 }], ['Itchy or red', { Sensitive: 2 }]] },
+  { q: 'By midday, what does your forehead look like?', r: 'Your skin is reacting to your day, whether you notice it or not.',
+    o: [['Matte or flaky', { Dry: 2 }], ['Noticeably oily', { Oily: 2 }], ['Oily forehead, dry cheeks', { Combination: 2 }], ['About the same as morning', { Normal: 2 }]] },
+  { q: 'How often do you go to bed without washing your face?', r: 'A full day of oil, sweat and pollution can settle into your pores overnight.',
+    o: [['Never', { Normal: 1 }], ['Sometimes', {}], ['Often', { Oily: 1 }], ["I'm not sure", {}]] },
+  { q: 'When you try a new product, how does your skin react?', r: 'Reactions are information. Most of us just stop noticing them.',
+    o: [['No reaction', { Normal: 1 }], ['Sometimes stings or reddens', { Sensitive: 2 }], ['Often breaks out', { Oily: 1 }], ['I usually stick to one thing', {}]] },
+  { q: 'How visible are your pores, especially around your nose?', r: 'Look closely in daylight. It may be the first time in a while.',
+    o: [['Barely', { Dry: 1, Normal: 1 }], ['Visible in the T-zone', { Combination: 1 }], ['Large across my face', { Oily: 1 }]] },
+  { q: "How often do you wear sunscreen, even on cloudy days?", r: 'Daily sun exposure adds up quietly over years.',
+    o: [['Every day', {}], ["Only when it's sunny", {}], ['Rarely', {}], ['Never', {}]] },
+  { q: 'How many hours do you usually sleep, and how much water do you drink?', r: 'Skin does much of its repair work while you sleep.',
+    o: [['7+ hours and plenty of water', { Normal: 1 }], ['Somewhere in between', {}], ['Under 6 hours and little water', { Dry: 1 }]] },
+  { q: 'Do you see flaking, rough patches, or dullness?', r: 'Texture changes slowly, which is why it is easy to stop seeing it.',
+    o: [['Often', { Dry: 2 }], ['Sometimes', { Combination: 1 }], ['Rarely', { Normal: 1 }]] },
+  { q: 'How often do you touch your face or rest it on your hands or phone?', r: 'Hands and phone screens are among the dirtiest things we touch all day.',
+    o: [['Constantly', { Oily: 1 }], ['Sometimes', {}], ['Rarely', {}]] },
+];
+const TOTAL_Q = QUESTIONS.length + 1; // + optional conditions question
+
+const CONDITIONS = [
+  ['eczema', 'Eczema / atopic dermatitis'],
+  ['rosacea', 'Rosacea'],
+  ['psoriasis', 'Psoriasis'],
+  ['acne', 'Acne'],
+  ['pigment', 'Hyperpigmentation or melasma'],
+  ['allergy', 'Contact allergies'],
+  ['other', 'Other'],
+];
+const NOT_MEDICAL = "Nara is not a medical service. For diagnosed conditions, follow your dermatologist's advice.";
+
+const TYPE_INFO = {
+  Oily: {
+    summary: "Your skin makes more oil than it needs. That isn't a flaw: it's active, resilient skin that wants balance, not punishment.",
+    facts: [
+      'Oily skin often shows fine lines later, because the extra oil helps keep it supple.',
+      'Stripping oil with harsh cleansers can push skin to produce even more to compensate.',
+      'Oily skin can still be dehydrated. Oil and water are not the same thing.',
+      'Heat, humidity and hormones all tend to raise oil production.',
+    ],
+    principles: [
+      ['Cleanse gently, twice a day.', 'A gel or foaming cleanser, never squeaky-clean.'],
+      ['Hydrate anyway.', 'Light gels and lotions help keep oil in balance.'],
+      ['Exfoliate with intention.', 'A BHA 2–3 times a week keeps pores clear.'],
+      ['Choose non-comedogenic textures.', 'Oil-free, lightweight, layered thin.'],
+      ['Wear SPF daily.', 'Matte finishes exist; find one you like.'],
+    ],
+  },
+  Dry: {
+    summary: "Your skin makes less oil than it needs to hold moisture in. The goal is to protect and replenish its barrier.",
+    facts: [
+      'Dry skin has fewer natural lipids, so water escapes from it more easily.',
+      'Hot showers and foaming cleansers can make tightness worse, fast.',
+      'Dry skin can show fine lines earlier, because it has less natural cushioning.',
+      'Cold air, wind and indoor heating all pull moisture from the skin.',
+    ],
+    principles: [
+      ['Cleanse softly.', 'A cream or milk cleanser; water alone is fine some mornings.'],
+      ['Layer hydration.', 'Serum on damp skin, then a richer cream to seal it in.'],
+      ['Feed the barrier.', 'Look for ceramides, glycerin, hyaluronic acid and squalane.'],
+      ['Exfoliate rarely.', 'Once a week at most, with a gentle acid.'],
+      ['Protect daily.', 'A moisturizing SPF that will not emphasize flakes.'],
+    ],
+  },
+  Combination: {
+    summary: "Your skin runs oilier through the T-zone and drier on the cheeks. It's the most common type, and it rewards a balanced approach.",
+    facts: [
+      'The T-zone has more oil glands than the cheeks, which is why the two behave differently.',
+      'Combination skin often shifts with the seasons: oilier in summer, drier in winter.',
+      'Treating your whole face as oily can leave your cheeks tight and irritated.',
+      'Many people with combination skin assume they are oily, and over-cleanse.',
+    ],
+    principles: [
+      ['Use one gentle cleanser.', 'Low-foam, respectful of both zones.'],
+      ['Moisturize everywhere.', 'Light all over; a little more on the cheeks if needed.'],
+      ['Target your treatments.', 'BHA on the T-zone only, not the whole face.'],
+      ['Lean on niacinamide.', 'It helps balance oil and support the barrier at once.'],
+      ['SPF every day.', 'In a light, non-greasy texture.'],
+    ],
+  },
+  Normal: {
+    summary: "Your skin is well balanced: not too oily, not too dry, rarely reactive. The work here is protection and consistency.",
+    facts: [
+      '“Normal” skin still ages, still burns and still benefits from daily care.',
+      'Balanced skin is often the easiest to disrupt with too many new products.',
+      'Most visible aging comes from cumulative sun exposure, whatever your type.',
+      'Skin type can shift with age, stress, climate and hormones. Re-check yearly.',
+    ],
+    principles: [
+      ['Keep it simple.', 'Gentle cleanse, moisturize, protect.'],
+      ['Make SPF non-negotiable.', 'It is the most effective long-term step there is.'],
+      ['Add one active at a time.', 'Vitamin C in the morning, or a low-strength retinoid at night.'],
+      ['Go slowly with new products.', 'One every two weeks, so you can tell what works.'],
+      ['Adjust with the seasons.', 'Lighter in summer, richer in winter.'],
+    ],
+  },
+  Sensitive: {
+    summary: "Your skin reacts easily, with stinging, redness or itching. It does best with fewer, gentler products and a strong barrier.",
+    facts: [
+      'Sensitive skin usually has a weaker barrier, which lets irritants in more easily.',
+      'Fragrance is one of the most common causes of skin reactions.',
+      'Fewer products often means fewer reactions. Simplicity is a strategy.',
+      'Stress, heat and sudden temperature changes can all trigger flare-ups.',
+    ],
+    principles: [
+      ['Patch test everything.', 'Inner arm or jawline, for a few days, before your whole face.'],
+      ['Choose fragrance-free.', 'Minimal, short ingredient lists.'],
+      ['Skip scrubs and strong acids.', 'Let the barrier recover first.'],
+      ['Be gentle with water.', 'Lukewarm, and pat dry; never rub.'],
+      ['Favor mineral SPF.', 'Zinc oxide tends to be gentler on reactive skin.'],
+    ],
+  },
+};
+
+/* Routine copy per type: [why, product category] or [name, why, product] */
+const ROUTINE = {
+  Oily: {
+    cleanse: ['Clears overnight oil without stripping.', 'Gel or foaming cleanser'],
+    tone: ['A light balancing toner on the T-zone.', 'Niacinamide or BHA toner'],
+    serumAm: ['Niacinamide helps balance shine through the day.', 'Niacinamide serum'],
+    moist: ['Hydration keeps oil production in check.', 'Oil-free gel moisturizer'],
+    spf: ['UV is the main cause of visible aging.', 'Matte SPF 30+'],
+    pmCleanse: ['Double cleanse', 'Lifts SPF and oil first, then cleans the skin.', 'Cleansing oil or balm, then gel cleanser'],
+    treat: ['Treat', 'Exfoliate with BHA 2–3 nights a week to keep pores clear.', 'Salicylic acid (BHA) exfoliant'],
+    serumPm: ['Light hydration supports overnight repair.', 'Hyaluronic acid serum'],
+    moistPm: ['Seals in hydration without heaviness.', 'Lightweight gel cream'],
+  },
+  Dry: {
+    cleanse: ['Cleans gently and keeps natural oils in place.', 'Cream or milk cleanser'],
+    tone: ['A hydrating essence pressed into damp skin.', 'Alcohol-free hydrating toner'],
+    serumAm: ['Draws water into the skin before you seal it in.', 'Hyaluronic acid serum'],
+    moist: ['Rebuilds the barrier and holds moisture in.', 'Rich cream with ceramides'],
+    spf: ['Daily protection, without drying.', 'Moisturizing SPF 30+'],
+    pmCleanse: ['Cleanse', 'One gentle cleanse; skip the squeaky-clean feeling.', 'Cream cleanser or cleansing balm'],
+    treat: ['Treat', 'Gentle lactic acid once a week for dullness, or skip.', 'Low-strength lactic acid (AHA)'],
+    serumPm: ['Replenishes moisture lost during the day.', 'Hyaluronic acid or peptide serum'],
+    moistPm: ['Locks in hydration overnight.', 'Rich cream or sleeping balm'],
+  },
+  Combination: {
+    cleanse: ['Balances the T-zone without tightening the cheeks.', 'Gentle low-foam cleanser'],
+    tone: ['A balancing toner, T-zone only.', 'Alcohol-free toner'],
+    serumAm: ['Balances oil and supports the barrier.', 'Niacinamide serum'],
+    moist: ['Light everywhere; a little more on the cheeks.', 'Lightweight lotion'],
+    spf: ['Daily UV protection: the step that matters most.', 'Light, non-greasy SPF 30+'],
+    pmCleanse: ['Double cleanse', 'Lifts sunscreen first, then cleans the skin.', 'Cleansing balm, then gentle cleanser'],
+    treat: ['Treat', 'BHA on the T-zone, 2–3 nights a week.', 'Salicylic acid (BHA), T-zone only'],
+    serumPm: ['Hydrates without adding shine.', 'Hyaluronic acid serum'],
+    moistPm: ['Seals in hydration; richer on dry areas.', 'Gel-cream moisturizer'],
+  },
+  Normal: {
+    cleanse: ['A gentle start; nothing harsh needed.', 'Gentle gel or cream cleanser'],
+    tone: ['A hydrating toner, if you enjoy one.', 'Hydrating toner'],
+    serumAm: ['Antioxidants help defend against daily stressors.', 'Vitamin C serum'],
+    moist: ['Keeps a balanced barrier balanced.', 'Light daily moisturizer'],
+    spf: ['The most effective long-term step for any skin.', 'Broad-spectrum SPF 30+'],
+    pmCleanse: ['Cleanse', 'Removes the day: SPF, sweat and pollution.', 'Gentle cleanser'],
+    treat: ['Treat', 'A low-strength retinoid 2–3 nights a week, if you want one.', 'Retinol, low strength'],
+    serumPm: ['Hydrates while skin repairs overnight.', 'Hyaluronic acid serum'],
+    moistPm: ['Comfort and barrier support overnight.', 'Daily moisturizer or light cream'],
+  },
+  Sensitive: {
+    cleanse: ['Lukewarm water and a fragrance-free cleanser.', 'Fragrance-free gentle cleanser'],
+    tone: ['Optional, and often best skipped.', 'Soothing, alcohol-free mist'],
+    serumAm: ['Calms and supports a fragile barrier.', 'Panthenol or centella serum'],
+    moist: ['A strong barrier means fewer reactions.', 'Minimal, fragrance-free cream'],
+    spf: ['Mineral filters tend to be gentler on reactive skin.', 'Mineral SPF 30+ (zinc oxide)'],
+    pmCleanse: ['Cleanse', 'One gentle cleanse. Pat dry; never rub.', 'Fragrance-free gentle cleanser'],
+    treat: ['Calm', 'Skip strong actives and let the barrier recover.', 'Barrier balm or soothing serum'],
+    serumPm: ['Soothes and hydrates overnight.', 'Panthenol or ceramide serum'],
+    moistPm: ['Seals and protects while you sleep.', 'Fragrance-free barrier cream'],
+  },
+};
+const CORE_STEPS = ['am-cleanse', 'am-moisturize', 'am-spf'];
+
+/* ==========================================================================
+   Quiz state & scoring
+   ========================================================================== */
+const getAnswers = () => U.get('answers', {});
+function firstUnanswered() {
+  const a = getAnswers();
+  for (let i = 1; i <= QUESTIONS.length; i++) if (a[i] === undefined) return i;
+  return TOTAL_Q;
+}
+const quizComplete = () => firstUnanswered() > QUESTIONS.length;
+
+function computeResults() {
+  const a = getAnswers();
+  const scores = Object.fromEntries(TYPES.map((t) => [t, 0]));
+  QUESTIONS.forEach((q, i) => {
+    const pick = a[i + 1];
+    if (pick === undefined || !q.o[pick]) return;
+    for (const [t, pts] of Object.entries(q.o[pick][1])) scores[t] += pts;
+  });
+  // Tie-break: the type pointed to by the core questions (1, then 2), then a fixed order.
+  const hint = (n) => Object.keys(QUESTIONS[n - 1].o[a[n]]?.[1] || {})[0];
+  const order = [hint(1), hint(2), 'Combination', 'Normal', 'Oily', 'Dry', 'Sensitive'].filter(Boolean);
+  const max = Math.max(...Object.values(scores));
+  const type = order.find((t) => scores[t] === max);
+  const sensitive = type !== 'Sensitive' && scores.Sensitive >= 2;
+  const label = sensitive ? `${type} + Sensitive` : type;
+  return { type, sensitive, label, scores, at: new Date().toISOString() };
+}
+function finalizeQuiz() {
+  if (!quizComplete()) return false;
+  U.set('results', computeResults());
+  return true;
+}
+const getResults = () => U.get('results');
+const getConditions = () => U.get('conditions'); // { items: [], other: '', consentAt }
+
+/* Effective profile used to tailor everything */
+function skinProfile() {
+  const r = getResults();
+  const c = getConditions();
+  const items = c?.items || [];
+  return {
+    personalized: !!r,
+    type: r?.type || 'Normal',
+    sensitive: !!(r && (r.sensitive || r.type === 'Sensitive')),
+    label: r?.label || null,
+    conditions: items,
+    other: c?.other || '',
+  };
+}
+
+function conditionNotes(p) {
+  const notes = [];
+  const has = (k) => p.conditions.includes(k);
+  if (has('eczema')) notes.push(['Eczema', 'Fragrance-free products only, with a focus on barrier repair: ceramides and creamy, gentle textures. Exfoliating acids are removed from your routine.']);
+  if (has('rosacea')) notes.push(['Rosacea', 'Avoid harsh exfoliants, scrubs and alcohol-heavy toners. Mineral sunscreen tends to be gentler; lukewarm water only.']);
+  if (has('psoriasis')) notes.push(['Psoriasis', 'Keep skin well moisturized with thick, fragrance-free creams, and never scrub patches.']);
+  if (has('acne')) notes.push(['Acne', 'Choose non-comedogenic products. Salicylic acid or benzoyl peroxide can be added to the Treat step. Try not to pick.']);
+  if (has('pigment')) notes.push(['Hyperpigmentation', 'Daily SPF matters even more. Vitamin C, niacinamide or azelaic acid can help even out tone over time.']);
+  if (has('allergy')) notes.push(['Contact allergies', 'Patch test every new product and favor fragrance-free formulas with short ingredient lists.']);
+  if (has('other') && p.other) notes.push(['Also noted', `You mentioned “${p.other}”. Introduce new products slowly and patch test each one.`]);
+  return notes;
+}
+
+function excludedFlags(p) {
+  const f = new Set();
+  const has = (k) => p.conditions.includes(k);
+  if (p.sensitive) f.add('fragrance');
+  if (has('eczema')) ['fragrance', 'acid', 'retinoid'].forEach((x) => f.add(x));
+  if (has('rosacea')) ['fragrance', 'acid', 'alcohol', 'retinoid'].forEach((x) => f.add(x));
+  if (has('psoriasis') || has('allergy')) f.add('fragrance');
+  return f;
+}
+
+function buildRoutine(p) {
+  const R = ROUTINE[p.type];
+  const has = (k) => p.conditions.includes(k);
+  const am = [
+    { id: 'am-cleanse', name: 'Cleanse', why: R.cleanse[0], prod: R.cleanse[1], core: true },
+    { id: 'am-tone', name: 'Tone', why: R.tone[0], prod: R.tone[1], optional: true },
+    { id: 'am-serum', name: 'Serum', why: R.serumAm[0], prod: R.serumAm[1] },
+    { id: 'am-moisturize', name: 'Moisturize', why: R.moist[0], prod: R.moist[1], core: true },
+    { id: 'am-spf', name: 'SPF', why: R.spf[0], prod: R.spf[1], core: true },
+  ];
+  const pm = [
+    { id: 'pm-cleanse', name: R.pmCleanse[0], why: R.pmCleanse[1], prod: R.pmCleanse[2] },
+    { id: 'pm-treat', name: R.treat[0], why: R.treat[1], prod: R.treat[2] },
+    { id: 'pm-serum', name: 'Serum', why: R.serumPm[0], prod: R.serumPm[1] },
+    { id: 'pm-moisturize', name: 'Moisturize', why: R.moistPm[0], prod: R.moistPm[1] },
+  ];
+  const step = (list, id) => list.find((s) => s.id === id);
+  if (p.sensitive && p.type !== 'Sensitive') {
+    step(pm, 'pm-treat').why += ' Patch test first and start once a week.';
+    step(am, 'am-moisturize').prod = 'Fragrance-free ' + step(am, 'am-moisturize').prod.toLowerCase();
+  }
+  if (has('acne')) Object.assign(step(pm, 'pm-treat'), { name: 'Treat', why: 'Salicylic acid or benzoyl peroxide a few nights a week. Start slowly.', prod: 'BHA or benzoyl peroxide (low %)' });
+  if (has('pigment')) {
+    Object.assign(step(am, 'am-serum'), { why: 'Helps even out the look of dark spots over time.', prod: 'Vitamin C or niacinamide serum' });
+    step(am, 'am-spf').why = 'Essential for uneven tone: UV deepens dark spots.';
+  }
+  if (has('rosacea')) {
+    Object.assign(step(pm, 'pm-treat'), { name: 'Calm', why: 'Skip scrubs and strong acids; a soothing serum instead.', prod: 'Azelaic acid or soothing serum' });
+    Object.assign(step(am, 'am-tone'), { why: 'Skip astringent or alcohol toners.', prod: 'Soothing mist, or skip' });
+    step(am, 'am-spf').prod = 'Mineral SPF 30+ (zinc oxide)';
+  }
+  if (has('eczema')) {
+    Object.assign(step(pm, 'pm-treat'), { name: 'Barrier repair', why: 'Skip exfoliating acids; rebuild the barrier instead.', prod: 'Ceramide or colloidal-oat balm' });
+    am.concat(pm).filter((s) => /cleanse|moisturize/.test(s.id)).forEach((s) => { if (!/fragrance-free/i.test(s.prod)) s.prod = 'Fragrance-free ' + s.prod.charAt(0).toLowerCase() + s.prod.slice(1); });
+  }
+  if (has('psoriasis')) step(pm, 'pm-moisturize').why = 'Thick, fragrance-free cream; never scrub patches.';
+  return { am, pm };
+}
+
+function habitNotes() {
+  const a = getAnswers();
+  const out = [];
+  if (a[3] === 1 || a[3] === 2) out.push(['Evening cleansing', 'A day of oil, sunscreen and pollution sits on your skin overnight. A 60-second cleanse is the easiest upgrade there is.']);
+  if (a[3] === 3) out.push(['Evening cleansing', "Not sure how often you skip it? Tonight, just notice. Awareness is the first step."]);
+  if (a[6] !== undefined && a[6] !== 0) out.push(['Daily SPF', 'UV reaches skin through clouds and windows. A daily sunscreen is the most researched way to protect skin long-term.']);
+  if (a[7] === 1 || a[7] === 2) out.push(['Rest and water', 'Skin repairs overnight. Even small gains in sleep and water tend to show.']);
+  if (a[9] === 0 || a[9] === 1) out.push(['Hands and phone', 'Wipe your phone screen weekly, and notice when your hand drifts to your face.']);
+  if (a[4] === 3) out.push(['Your products', 'Sticking to one product is not wrong, but your skin changes. It is worth checking it still suits you.']);
+  return out;
+}
+
+/* ==========================================================================
+   Check-ins & streaks
+   ========================================================================== */
+const getChecks = () => U.get('checks', {});
+const isDayDone = (ids) => CORE_STEPS.every((id) => (ids || []).includes(id));
+function doneSet() {
+  const c = getChecks();
+  return new Set(Object.keys(c).filter((k) => isDayDone(c[k])));
+}
+function streakInfo() {
+  const done = doneSet();
+  let d = new Date();
+  if (!done.has(dkey(d))) d = addDays(d, -1);
+  let current = 0;
+  while (done.has(dkey(d))) { current++; d = addDays(d, -1); }
+  let best = 0, run = 0, prev = null;
+  [...done].sort().forEach((k) => {
+    const day = parseKey(k);
+    run = prev && dkey(addDays(prev, 1)) === k ? run + 1 : 1;
+    best = Math.max(best, run); prev = day;
+  });
+  best = Math.max(best, current);
+  if (best !== U.get('streakBest', 0)) U.set('streakBest', best);
+  return { current, best, done };
+}
+function toggleStep(id, on) {
+  const c = getChecks(); const k = todayKey();
+  const set = new Set(c[k] || []);
+  on ? set.add(id) : set.delete(id);
+  c[k] = [...set];
+  if (!c[k].length) delete c[k];
+  U.set('checks', c);
+}
+
+/* ==========================================================================
+   UI helpers
+   ========================================================================== */
+const ICON = {
+  back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
+  next: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
+  home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9.5 21v-6h5v6"/></svg>',
+  routine: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17"/><path d="M8 12.5l2.5 2.5L16 9"/></svg>',
+  progress: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="7" width="18" height="13"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8.5 7l1.5-3h4l1.5 3"/></svg>',
+  profile: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.4-4 4.4-6 8-6s6.6 2 8 6"/></svg>',
+  settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 6h11M18 6h3M3 12h4M11 12h10M3 18h13M20 18h1"/><rect x="14" y="4" width="4" height="4"/><rect x="7" y="10" width="4" height="4"/><rect x="16" y="16" width="4" height="4"/></svg>',
+  camera: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="7" width="18" height="13"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8.5 7l1.5-3h4l1.5 3"/></svg>',
+};
+
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+const main = () => $('#main');
+let cleanupFns = [];
+const onCleanup = (fn) => cleanupFns.push(fn);
+let objectUrls = [];
+const blobUrl = (blob) => { const u = URL.createObjectURL(blob); objectUrls.push(u); return u; };
+
+function render(html, { tabbar = null, full = false } = {}) {
+  const m = main();
+  m.className = full ? 'full' : (tabbar ? 'with-tabbar' : '');
+  m.innerHTML = full ? html : `<div class="screen">${html}</div>`;
+  const nav = $('#tabbar');
+  if (tabbar) {
+    const items = [['home', 'Home'], ['routine', 'Routine'], ['progress', 'Progress'], ['profile', 'Profile']];
+    nav.innerHTML = `<ul>${items.map(([k, l]) => `<li><a href="#/${k}" ${tabbar === k ? 'aria-current="page"' : ''}>${ICON[k]}<span>${l}</span></a></li>`).join('')}</ul>`;
+    nav.hidden = false;
+  } else { nav.hidden = true; nav.innerHTML = ''; }
+  window.scrollTo(0, 0);
+  const h = m.querySelector('h1');
+  if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); }
+  else m.focus({ preventScroll: true });
+  return m;
+}
+
+function go(hash, replace = false) {
+  if (replace) location.replace(hash); else location.hash = hash;
+}
+
+async function fadeThen(fn) {
+  const s = $('.screen', main());
+  if (s && !reduceMotion()) { s.classList.add('fade-out'); await wait(300); }
+  fn();
+}
+
+/* ==========================================================================
+   Screens
+   ========================================================================== */
+
+/* ---- Splash ---- */
+function viewSplash() {
+  render(`
+    <section class="splash">
+      <div class="hero">
+        <h1 class="wordmark xl" aria-label="Nara">NARA</h1>
+        <div class="rule-short" aria-hidden="true"></div>
+        <p class="subtitle">from naram — soft, smooth.</p>
+      </div>
+      <div class="actions">
+        <a class="btn primary block" href="#/signup">Create account</a>
+        <a class="btn block" href="#/login">Log in</a>
+        ${privacyLine('mt1')}
+      </div>
+    </section>`);
+}
+
+/* ---- Sign up ---- */
+let signupDraft = { firstName: '', email: '', dob: '', goals: [], agree: false };
+const GOALS = ['Clearer skin', 'Hydration', 'Even tone', 'Anti-aging', 'Calm sensitivity'];
+
+function ageFrom(dob) {
+  const d = new Date(dob + 'T00:00:00'); const now = new Date();
+  let age = now.getFullYear() - d.getFullYear();
+  const m = now.getMonth() - d.getMonth();
+  if (m < 0 || (m === 0 && now.getDate() < d.getDate())) age--;
+  return age;
+}
+
+function viewSignup() {
+  const d = signupDraft;
+  render(`
+    <div class="topbar"><a class="icon-btn" href="#/" aria-label="Back">${ICON.back}</a><span class="wordmark sm" aria-hidden="true">NARA</span><span style="width:44px"></span></div>
+    <header class="stack-sm">
+      <p class="subtitle">from naram — soft, smooth.</p>
+      <h1 class="h1">Create your account</h1>
+    </header>
+    <form id="f" class="mt4" novalidate>
+      <div id="formErr" class="form-error" role="alert" hidden></div>
+      <label class="field"><span class="label">First name</span>
+        <input class="input" name="firstName" autocomplete="given-name" required maxlength="40" value="${esc(d.firstName)}"></label>
+      <label class="field"><span class="label">Email</span>
+        <input class="input" name="email" type="email" autocomplete="email" inputmode="email" required value="${esc(d.email)}"></label>
+      <label class="field"><span class="label">Password</span>
+        <input class="input" name="password" type="password" autocomplete="new-password" required minlength="8" aria-describedby="pwHint">
+        <p class="hint" id="pwHint">At least 8 characters.</p></label>
+      <label class="field"><span class="label">Date of birth</span>
+        <input class="input" name="dob" type="date" required max="${todayKey()}" value="${esc(d.dob)}" aria-describedby="dobHint">
+        <p class="hint" id="dobHint">Used only to confirm you are 13 or older.</p></label>
+      <fieldset class="field">
+        <legend class="label">Skin goals <span style="text-transform:none;letter-spacing:0;font-weight:400">(optional)</span></legend>
+        <div class="chips mt1">
+          ${GOALS.map((g) => `<label class="chip"><input type="checkbox" name="goals" value="${esc(g)}" ${d.goals.includes(g) ? 'checked' : ''}><span>${g}</span></label>`).join('')}
+        </div>
+      </fieldset>
+      <label class="check mt3">
+        <input type="checkbox" name="agree" required ${d.agree ? 'checked' : ''}><span class="box" aria-hidden="true"></span>
+        <span>I agree to the <a href="#/privacy">Terms and Privacy Notice</a>.</span>
+      </label>
+      <button class="btn primary block mt3" type="submit">Create account</button>
+      ${privacyLine('mt2')}
+      <p class="center mt2 small">Already have an account? <a href="#/login">Log in</a></p>
+    </form>`);
+
+  const f = $('#f');
+  const saveDraft = () => {
+    signupDraft = {
+      firstName: f.firstName.value, email: f.email.value, dob: f.dob.value, agree: f.agree.checked,
+      goals: $$('input[name=goals]:checked', f).map((i) => i.value),
+    };
+  };
+  f.addEventListener('input', saveDraft);
+  f.addEventListener('change', saveDraft);
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault(); saveDraft();
+    const err = $('#formErr');
+    const fail = (msg, field) => {
+      err.textContent = msg; err.hidden = false;
+      $$('[aria-invalid]', f).forEach((x) => x.removeAttribute('aria-invalid'));
+      if (field) { f[field].setAttribute('aria-invalid', 'true'); f[field].focus(); }
+    };
+    const firstName = f.firstName.value.trim();
+    const email = f.email.value.trim().toLowerCase();
+    const pw = f.password.value;
+    const dob = f.dob.value;
+    if (!firstName) return fail('Please enter your first name.', 'firstName');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail('Please enter a valid email address.', 'email');
+    if (pw.length < 8) return fail('Your password needs at least 8 characters.', 'password');
+    if (!dob) return fail('Please enter your date of birth.', 'dob');
+    const age = ageFrom(dob);
+    if (isNaN(age) || age > 120 || new Date(dob) > new Date()) return fail('Please enter a valid date of birth.', 'dob');
+    if (age < 13) return fail('Sorry — you need to be 13 or older to use Nara.', 'dob');
+    if (!f.agree.checked) return fail('Please agree to the Terms and Privacy Notice to continue.', 'agree');
+    const goals = signupDraft.goals;
+    const btn = $('button[type=submit]', f);
+    const busy = (on) => { btn.disabled = on; btn.textContent = on ? 'Creating…' : 'Create account'; };
+    busy(true);
+    try {
+      if (SB.on) {
+        // Only the first name and an "is 13+" flag go to Supabase. Date of birth and goals stay on this device.
+        const res = await SB.signUp(email, pw, { first_name: firstName, age_confirmed_13: true });
+        const user = res.user || res;
+        if (!res.access_token && Array.isArray(user.identities) && user.identities.length === 0) {
+          busy(false); return fail('An account with this email already exists. Try logging in.', 'email');
+        }
+        LS.set(`pending:${email}`, { firstName, dob, goals });
+        signupDraft = { firstName: '', email: '', dob: '', goals: [], agree: false };
+        if (!res.access_token) return viewCheckEmail(email); // email confirmation is switched on
+        SB.saveSession(res);
+        ensureLocalProfile(user);
+      } else {
+        const all = accounts();
+        if (Object.values(all).some((a) => a.email === email)) { busy(false); return fail('An account with this email already exists on this device. Try logging in.', 'email'); }
+        if (!window.crypto?.subtle) { busy(false); return fail('This browser cannot hash passwords securely here. Open Nara over https.'); }
+        const salt = newSalt();
+        const hash = await hashPassword(pw, salt);
+        const id = toHex(crypto.getRandomValues(new Uint8Array(8)));
+        all[id] = { id, firstName, email, salt, hash, ageConfirmed13: true, dob, goals, createdAt: new Date().toISOString(), agreedAt: new Date().toISOString() };
+        LS.set('accounts', all);
+        LS.set('session', id);
+      }
+    } catch (e2) { busy(false); return fail(authMessage(e2)); }
+    signupDraft = { firstName: '', email: '', dob: '', goals: [], agree: false };
+    go('#/intro', true);
+  });
+}
+
+/* ---- Check your email (Supabase email confirmation) ---- */
+function viewCheckEmail(email) {
+  render(`
+    <div class="topbar"><a class="icon-btn" href="#/" aria-label="Back">${ICON.back}</a><span class="wordmark sm" aria-hidden="true">NARA</span><span style="width:44px"></span></div>
+    <p class="label">One more step</p>
+    <h1 class="h1 mt1">Check your inbox</h1>
+    <p class="lede mt3">We sent a confirmation link to <b>${esc(email)}</b>. Open it on this device to finish setting up Nara.</p>
+    <p class="small muted mt2">Nothing there after a few minutes? Check your spam folder.</p>
+    <a class="btn block mt6" href="#/login">Go to log in</a>`);
+}
+
+/* ---- Reset password (from an emailed link) ---- */
+function viewReset() {
+  render(`
+    <h1 class="h1">Choose a new password</h1>
+    <form id="f" class="mt4" novalidate>
+      <div id="formErr" class="form-error" role="alert" hidden></div>
+      <label class="field"><span class="label">New password</span>
+        <input class="input" name="password" type="password" autocomplete="new-password" minlength="8" required>
+        <p class="hint">At least 8 characters.</p></label>
+      <button class="btn primary block mt4" type="submit">Save password</button>
+    </form>`);
+  const f = $('#f');
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const err = $('#formErr');
+    if (f.password.value.length < 8) { err.textContent = 'Your password needs at least 8 characters.'; err.hidden = false; return; }
+    try { await SB.updatePassword(f.password.value); toast('Password updated.'); go('#/home', true); }
+    catch (e2) { err.textContent = authMessage(e2); err.hidden = false; }
+  });
+}
+
+/* ---- Supabase email links land here: #access_token=...&type=signup|recovery|magiclink ---- */
+let authFlash = '';
+async function handleAuthRedirect() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  history.replaceState(null, '', location.pathname + location.search + '#/'); // never leave tokens in the URL
+  if (params.get('error_description') || params.get('error')) {
+    const msg = 'That link has expired or was already used. Please log in, or request a new link.';
+    if (isLoggedIn()) { toast(msg); return go('#/home', true); }
+    authFlash = msg;
+    return go('#/login', true);
+  }
+  render('<p class="label">Signing you in…</p>');
+  try {
+    const access_token = params.get('access_token');
+    const user = await SB.getUser(access_token);
+    SB.saveSession({ access_token, refresh_token: params.get('refresh_token'), expires_at: Number(params.get('expires_at')) || 0, expires_in: Number(params.get('expires_in')) || 3600, user });
+    ensureLocalProfile(user);
+    if (params.get('type') === 'recovery') return go('#/reset', true);
+    if (params.get('type') === 'signup') toast('Email confirmed. Welcome to Nara.');
+    go(U.get('introSeen') ? '#/home' : '#/intro', true);
+  } catch (e) {
+    authFlash = authMessage(e);
+    go('#/login', true);
+  }
+}
+
+/* ---- Log in ---- */
+function viewLogin() {
+  render(`
+    <div class="topbar"><a class="icon-btn" href="#/" aria-label="Back">${ICON.back}</a><span class="wordmark sm" aria-hidden="true">NARA</span><span style="width:44px"></span></div>
+    <header class="stack-sm">
+      <p class="subtitle">from naram — soft, smooth.</p>
+      <h1 class="h1">Welcome back</h1>
+    </header>
+    <form id="f" class="mt4" novalidate>
+      <div id="formErr" class="form-error" role="alert" hidden></div>
+      <label class="field"><span class="label">Email</span>
+        <input class="input" name="email" type="email" autocomplete="email" inputmode="email" required></label>
+      <label class="field"><span class="label">Password</span>
+        <input class="input" name="password" type="password" autocomplete="current-password" required></label>
+      <button class="btn primary block mt4" type="submit">Log in</button>
+      ${SB.on ? '<p class="center mt1"><button type="button" class="link-btn underline" id="forgot">Forgot password?</button></p>' : ''}
+      ${privacyLine('mt2')}
+      <p class="center mt2 small">New to Nara? <a href="#/signup">Create an account</a></p>
+    </form>`);
+  const f = $('#f');
+  const err = $('#formErr');
+  const show = (msg) => { err.textContent = msg; err.hidden = false; };
+  if (authFlash) { show(authFlash); authFlash = ''; }
+  const forgot = $('#forgot');
+  if (forgot) forgot.addEventListener('click', async () => {
+    const email = f.email.value.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { show('Enter your email above, then tap "Forgot password?" again.'); f.email.focus(); return; }
+    try { await SB.recover(email); err.hidden = true; toast('If that account exists, a reset link is on its way.'); }
+    catch (e2) { show(authMessage(e2)); }
+  });
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const email = f.email.value.trim().toLowerCase();
+    const btn = $('button[type=submit]', f); btn.disabled = true;
+    try {
+      if (SB.on) {
+        const s = await SB.signIn(email, f.password.value);
+        SB.saveSession(s);
+        ensureLocalProfile(s.user);
+      } else {
+        const acct = Object.values(accounts()).find((a) => a.email === email && a.hash);
+        const ok = acct && (await hashPassword(f.password.value, acct.salt)) === acct.hash;
+        if (!ok) throw Object.assign(new Error('Invalid login credentials'), { code: 'invalid_credentials' });
+        LS.set('session', acct.id);
+      }
+    } catch (e2) {
+      btn.disabled = false; show(authMessage(e2)); f.password.value = ''; f.password.focus(); return;
+    }
+    go(U.get('introSeen') ? '#/home' : '#/intro', true);
+  });
+}
+
+/* ---- Privacy notice ---- */
+function viewPrivacy() {
+  const back = uid() ? '#/settings' : '#/signup';
+  render(`
+    <div class="topbar"><a class="icon-btn" href="${back}" aria-label="Back" id="back">${ICON.back}</a><span class="label">Privacy Notice</span><span style="width:44px"></span></div>
+    <article class="prose">
+      <h1 class="h1">Terms &amp; Privacy Notice</h1>
+      <p class="lede mt2">Nara is a prototype. ${SB.on ? 'Your account lives with our sign-in provider; everything else you share stays on this device.' : 'Everything you share stays on this device.'}</p>
+      <h2>What we collect</h2>
+      <ul>
+        ${SB.on ? `
+        <li><b>Account (stored with Supabase, our sign-in provider):</b> your email, first name, a confirmation that you are 13 or older, and your password, which Supabase stores only as a one-way hash.</li>
+        <li><b>Reminders (only if you turn them on, stored with Supabase):</b> a push address for this device, your reminder times and your time zone. Reminder messages contain no personal or health information.</li>
+        <li><b>Profile details on this device:</b> date of birth (only to confirm you are 13+) and optional skin goals.</li>` : `
+        <li><b>Profile:</b> first name, email, a salted hash of your password (never the password itself), date of birth (only to confirm you are 13+), and optional skin goals.</li>`}
+        <li><b>Quiz answers</b> and the skin type result calculated from them.</li>
+        <li><b>Optional skin conditions</b>, only if you give separate consent. This is health information.</li>
+        <li><b>Optional daily photos</b>, and your routine check-ins and streaks.</li>
+      </ul>
+      <h2>Where it is stored</h2>
+      ${SB.on
+        ? "<p>Your account and any reminder settings are stored with Supabase. Everything else (quiz answers, skin type, skin conditions, photos and check-ins) is stored only on this device, in your browser's local storage and IndexedDB, and is never uploaded. Nara has no analytics, no trackers and no third-party scripts.</p>"
+        : "<p>Only on this device, in your browser's local storage and IndexedDB. Nara has no server, no analytics, no trackers and no third-party scripts. Nothing is uploaded, ever.</p>"}
+      <h2>Why</h2>
+      <p>Solely to personalize your routine, products and progress view.</p>
+      <h2>Sharing</h2>
+      <p>Nothing is shared or sold. ${SB.on ? 'Supabase processes your account details only to sign you in and send reminders you asked for. Your health information never leaves your device.' : 'There is no one to share it with: the data never leaves your device.'}</p>
+      <h2>How to delete it</h2>
+      <ul>
+        <li><b>Settings → Privacy → Withdraw consent and delete health info</b> removes your skin conditions only.</li>
+        <li><b>Settings → Privacy → Delete all my data</b> removes your profile, answers, check-ins and photos${SB.on ? ', deletes your account and reminder settings from Supabase' : ''}, then logs you out.</li>
+        ${SB.on ? '<li><b>Settings → Reminders</b>: turning reminders off deletes this device\'s push address and reminder times from Supabase.</li>' : ''}
+        <li>Individual photos can be deleted from the Progress tab.</li>
+        <li>Clearing your browser's site data for Nara also removes everything.</li>
+      </ul>
+      <h2>Not medical advice</h2>
+      <p>${NOT_MEDICAL}</p>
+      <h2>Terms</h2>
+      <p>Nara is provided as-is for personal, informational use. Product examples are not sponsored and are not endorsements; always check current labels and patch test new products.</p>
+    </article>
+    <button class="btn block mt4" id="done">Back</button>`);
+  const back2 = (e) => { e.preventDefault(); history.length > 1 ? history.back() : go(back); };
+  $('#back').addEventListener('click', back2);
+  $('#done').addEventListener('click', back2);
+}
+
+/* ---- Intro animation ---- */
+const INTRO_CARDS = [
+  'Your skin is your largest organ.',
+  'It changes with weather, sleep, stress, and age.',
+  'Most people have never identified their actual skin type.',
+  'Using products made for the wrong type can quietly work against you.',
+  "Let's find out what your skin really needs.",
+];
+function viewIntro() {
+  render(`
+    <section class="intro" id="intro" aria-roledescription="slideshow" aria-label="Why the quiz matters">
+      <button class="link-btn skip" id="skip">Skip</button>
+      <p class="card-text" id="card" aria-live="polite"></p>
+      <p class="tap-hint" aria-hidden="true">Tap to continue</p>
+      <div class="dots" aria-hidden="true">${INTRO_CARDS.map(() => '<i></i>').join('')}</div>
+    </section>`, { full: true });
+  let i = -1, timer, busy = false, alive = true;
+  const card = $('#card');
+  const dots = $$('.dots i');
+  const finish = () => { if (!alive) return; alive = false; clearTimeout(timer); U.set('introSeen', true); go('#/start'); };
+  const show = async (n) => {
+    if (!alive || busy) return;
+    busy = true; clearTimeout(timer);
+    if (i >= 0) { card.classList.remove('show'); await wait(reduceMotion() ? 0 : 600); }
+    if (!alive) return;
+    if (n >= INTRO_CARDS.length) { busy = false; return finish(); }
+    i = n; card.textContent = INTRO_CARDS[i];
+    dots.forEach((d, k) => d.classList.toggle('on', k <= i));
+    requestAnimationFrame(() => card.classList.add('show'));
+    await wait(reduceMotion() ? 0 : 600);
+    busy = false;
+    timer = setTimeout(() => show(i + 1), 2500);
+  };
+  $('#intro').addEventListener('click', (e) => { if (e.target.id !== 'skip') show(i + 1); });
+  $('#skip').addEventListener('click', (e) => { e.stopPropagation(); finish(); });
+  const key = (e) => { if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowRight') { if (document.activeElement?.id !== 'skip') { e.preventDefault(); show(i + 1); } } };
+  document.addEventListener('keydown', key);
+  onCleanup(() => { alive = false; clearTimeout(timer); document.removeEventListener('keydown', key); });
+  show(0);
+}
+
+/* ---- Choice ---- */
+function viewChoice() {
+  U.set('introSeen', true);
+  const started = Object.keys(getAnswers()).length > 0;
+  render(`
+    <section class="choice">
+      <p class="label">Before we begin</p>
+      <h1 class="display mt2">Ten questions.<br>Two minutes.<br><span class="italic">A clearer picture.</span></h1>
+      <p class="lede mt3">Answer honestly; there are no wrong answers. You can skip any question, and everything saves as you go.</p>
+      <div class="stack mt6">
+        <a class="btn primary block" href="#/quiz/${firstUnanswered()}">${started ? 'Continue the quiz' : 'Begin the quiz'}</a>
+        <a class="btn block" href="#/home">Skip — explore Nara</a>
+      </div>
+    </section>`);
+}
+
+/* ---- Quiz ---- */
+function quizHeader(n) {
+  const back = n > 1 ? `#/quiz/${n - 1}` : '#/start';
+  return `
+    <div class="quiz-head">
+      <a class="icon-btn" href="${back}" aria-label="Previous question">${ICON.back}</a>
+      <span class="label" aria-hidden="true">${pad(n)} / ${TOTAL_Q}</span>
+      <button class="link-btn" id="skip">Skip</button>
+    </div>
+    <div class="progress" role="progressbar" aria-label="Quiz progress" aria-valuemin="0" aria-valuemax="${TOTAL_Q}" aria-valuenow="${n}"><i style="width:${((n - 1) / TOTAL_Q) * 100}%"></i></div>`;
+}
+
+function viewQuiz(n) {
+  if (!(n >= 1 && n <= TOTAL_Q)) return go('#/quiz/1', true);
+  U.set('quizPos', n);
+  if (n === TOTAL_Q) return viewConditions();
+  const q = QUESTIONS[n - 1];
+  const picked = getAnswers()[n];
+  render(`
+    ${quizHeader(n)}
+    <p class="label">Question ${n} of ${TOTAL_Q}</p>
+    <h1 class="q-title mt2">${esc(q.q)}</h1>
+    ${q.r ? `<p class="reflection">${esc(q.r)}</p>` : ''}
+    <div class="options" role="group" aria-label="Answers">
+      ${q.o.map(([label], i) => `<button class="option" data-i="${i}" aria-pressed="${picked === i}"><span>${esc(label)}</span><span class="tick" aria-hidden="true"></span></button>`).join('')}
+    </div>`);
+  requestAnimationFrame(() => { const bar = $('.progress i'); if (bar) bar.style.width = `${(n / TOTAL_Q) * 100}%`; });
+
+  let locked = false;
+  $$('.option').forEach((b) => b.addEventListener('click', () => {
+    if (locked) return; locked = true;
+    const i = Number(b.dataset.i);
+    const a = getAnswers(); a[n] = i; U.set('answers', a);
+    U.del('results'); // answers changed: results recalculated at the end
+    $$('.option').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    setTimeout(() => fadeThen(() => {
+      const next = firstUnanswered();
+      // Move forward in order; if we came back to edit, continue to the next unanswered one.
+      const target = n < QUESTIONS.length && getAnswers()[n + 1] === undefined ? n + 1 : (next <= QUESTIONS.length ? next : n + 1);
+      go(`#/quiz/${Math.min(target, TOTAL_Q)}`);
+    }), reduceMotion() ? 0 : 320);
+  }));
+  $('#skip').addEventListener('click', () => { toast('Saved. You can finish any time.'); go('#/home'); });
+}
+
+function viewConditions() {
+  const n = TOTAL_Q;
+  const existing = getConditions();
+  const consent = !!existing;
+  const items = existing?.items || [];
+  render(`
+    ${quizHeader(n)}
+    <p class="label">Question ${n} of ${TOTAL_Q} · Optional</p>
+    <h1 class="q-title mt2">Do you live with any skin conditions?</h1>
+    <p class="reflection">Entirely optional. Your results never depend on it.</p>
+
+    <div class="consent-box mt4">
+      <p class="label ink">Your consent first</p>
+      <p class="mt1">Sharing a skin condition helps us tailor your routine. This is health information. It's stored only on this device, never sent anywhere, and you can delete it any time in Settings.</p>
+      <label class="check mt2"><input type="checkbox" id="consent" ${consent ? 'checked' : ''}><span class="box" aria-hidden="true"></span>
+        <span>I agree to Nara storing my skin condition information on this device.</span></label>
+    </div>
+
+    <fieldset id="opts" class="mt3 ${consent ? '' : ''}" ${consent ? '' : 'hidden'}>
+      <legend class="label">Select any that apply</legend>
+      <div class="mt2">
+        ${CONDITIONS.map(([k, l]) => `<label class="check option-check"><input type="checkbox" name="cond" value="${k}" ${items.includes(k) ? 'checked' : ''}><span class="box" aria-hidden="true"></span><span>${l}</span></label>`).join('')}
+      </div>
+      <label class="field mt2" id="otherWrap" ${items.includes('other') ? '' : 'hidden'}><span class="label">Other (max 100 characters)</span>
+        <input class="input" id="other" maxlength="100" autocomplete="off" value="${esc(existing?.other || '')}"></label>
+      <button class="btn primary block mt3" id="save" disabled>Save and see my results</button>
+    </fieldset>
+
+    <button class="btn block mt2" id="pnts">Prefer not to say</button>
+    <p class="note mt3">${NOT_MEDICAL}</p>`);
+  requestAnimationFrame(() => { const bar = $('.progress i'); if (bar) bar.style.width = '100%'; });
+
+  const opts = $('#opts'), saveBtn = $('#save'), otherWrap = $('#otherWrap'), other = $('#other');
+  const selected = () => $$('input[name=cond]:checked').map((i) => i.value);
+  const sync = () => {
+    const sel = selected();
+    otherWrap.hidden = !sel.includes('other');
+    saveBtn.disabled = !(sel.length && (!sel.includes('other') || sel.length > 1 || other.value.trim()));
+  };
+  $('#consent').addEventListener('change', (e) => {
+    opts.hidden = !e.target.checked;
+    if (e.target.checked) { opts.classList.remove('reveal'); void opts.offsetWidth; opts.classList.add('reveal'); }
+    sync();
+  });
+  opts.addEventListener('change', sync); other.addEventListener('input', sync); sync();
+
+  const toResults = () => {
+    if (finalizeQuiz()) fadeThen(() => go('#/results'));
+    else { toast('A few questions are still open. Finish them for your results.'); go(`#/quiz/${firstUnanswered()}`); }
+  };
+  saveBtn.addEventListener('click', () => {
+    if (!$('#consent').checked) return;
+    const sel = selected();
+    U.set('conditions', { items: sel, other: sel.includes('other') ? other.value.trim().slice(0, 100) : '', consentAt: new Date().toISOString() });
+    U.set('q10', 'answered');
+    toResults();
+  });
+  $('#pnts').addEventListener('click', () => { U.del('conditions'); U.set('q10', 'declined'); toResults(); });
+  $('#skip').addEventListener('click', () => { U.set('q10', U.get('q10') || 'skipped'); toResults(); });
+}
+
+/* ---- Results ---- */
+function viewResults() {
+  let r = getResults();
+  if (!r && quizComplete()) { finalizeQuiz(); r = getResults(); }
+  if (!r) return go(`#/quiz/${firstUnanswered()}`, true);
+  const p = skinProfile();
+  const info = TYPE_INFO[r.type];
+  const facts = [...info.facts];
+  const principles = [...info.principles];
+  if (r.sensitive) {
+    facts.splice(3, 1, 'Your skin also shows signs of sensitivity, so gentleness matters as much as type.');
+    principles.push(['Because you are also sensitive:', 'patch test new products and favor fragrance-free formulas.']);
+  }
+  const notes = conditionNotes(p);
+  const habits = habitNotes();
+  render(`
+    <div class="topbar"><a class="icon-btn" href="#/quiz/${TOTAL_Q}" aria-label="Back to the quiz">${ICON.back}</a><span class="wordmark sm" aria-hidden="true">NARA</span><span style="width:44px"></span></div>
+    <section class="reveal">
+      <p class="label">Your skin type</p>
+      <h1 class="result-type mt2">${esc(r.label)}</h1>
+      <p class="lede mt3">${esc(info.summary)}</p>
+    </section>
+
+    <section class="section">
+      <div class="section-head"><h2 class="h2">What to know</h2></div>
+      <div class="facts">
+        ${facts.slice(0, 4).map((f, i) => `<div class="fact"><span class="n">${pad(i + 1)}</span><p>${esc(f)}</p></div>`).join('')}
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head"><h2 class="h2">How to approach your care</h2></div>
+      <ol class="principles">
+        ${principles.map(([a, b], i) => `<li><span class="n">${pad(i + 1)}</span><span><b>${esc(a)}</b>${esc(b)}</span></li>`).join('')}
+      </ol>
+    </section>
+
+    ${habits.length ? `
+    <section class="section">
+      <div class="section-head"><h2 class="h2">Worth a second look</h2></div>
+      <p class="muted small" style="margin-bottom:16px">Based on your answers. Small habits, quietly adding up.</p>
+      <ol class="principles">${habits.map(([a, b], i) => `<li><span class="n">${pad(i + 1)}</span><span><b>${esc(a)}</b>${esc(b)}</span></li>`).join('')}</ol>
+    </section>` : ''}
+
+    ${notes.length ? `
+    <section class="section">
+      <div class="section-head"><h2 class="h2">Adjusted for you</h2></div>
+      <ol class="principles">${notes.map(([a, b], i) => `<li><span class="n">${pad(i + 1)}</span><span><b>${esc(a)}</b>${esc(b)}</span></li>`).join('')}</ol>
+      <p class="note mt3">${NOT_MEDICAL}</p>
+    </section>` : ''}
+
+    <div class="section">
+      <a class="btn primary block" href="#/home">Go to my dashboard</a>
+    </div>`);
+}
+
+/* ---- Shared: routine block ---- */
+let routineTab = new Date().getHours() < 15 ? 'am' : 'pm';
+function mountRoutine(container, onChange) {
+  const p = skinProfile();
+  const routine = buildRoutine(p);
+  const draw = () => {
+    const today = getChecks()[todayKey()] || [];
+    const steps = routine[routineTab];
+    const coreDone = isDayDone(today);
+    container.innerHTML = `
+      <div class="tabs" role="tablist" aria-label="Routine time">
+        <button class="tab" role="tab" id="tab-am" aria-controls="steps" aria-selected="${routineTab === 'am'}" data-t="am">AM</button>
+        <button class="tab" role="tab" id="tab-pm" aria-controls="steps" aria-selected="${routineTab === 'pm'}" data-t="pm">PM</button>
+      </div>
+      <ul class="steps mt2" id="steps" role="tabpanel" aria-labelledby="tab-${routineTab}">
+        ${steps.map((s) => `
+          <li class="step"><label>
+            <input type="checkbox" data-id="${s.id}" ${today.includes(s.id) ? 'checked' : ''}>
+            <span class="box" aria-hidden="true"></span>
+            <span class="txt">
+              <span class="name">${esc(s.name)}${s.core ? ' <span class="tag core">Core</span>' : ''}${s.optional ? ' <span class="tag">Optional</span>' : ''}</span>
+              <span class="why" style="display:block">${esc(s.why)}</span>
+              <span class="prod" style="display:block">${esc(s.prod)}</span>
+            </span>
+          </label></li>`).join('')}
+      </ul>
+      <p class="routine-status ${coreDone ? 'ok' : ''}" role="status">${coreDone ? 'Core steps done. Today counts toward your streak.' : `Check off ${CORE_STEPS.length - CORE_STEPS.filter((c) => today.includes(c)).length} more core step${CORE_STEPS.length - CORE_STEPS.filter((c) => today.includes(c)).length === 1 ? '' : 's'} (morning cleanse, moisturize, SPF) to count today.`}</p>`;
+    $$('.tab', container).forEach((t) => t.addEventListener('click', () => { routineTab = t.dataset.t; draw(); $(`#tab-${routineTab}`, container).focus(); }));
+    $$('.tab', container).forEach((t) => t.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { routineTab = routineTab === 'am' ? 'pm' : 'am'; draw(); $(`#tab-${routineTab}`, container).focus(); } }));
+    $$('input[type=checkbox]', container).forEach((cb) => cb.addEventListener('change', () => {
+      const wasDone = isDayDone(getChecks()[todayKey()]);
+      toggleStep(cb.dataset.id, cb.checked);
+      const nowDone = isDayDone(getChecks()[todayKey()]);
+      const status = $('.routine-status', container);
+      const t = getChecks()[todayKey()] || [];
+      const left = CORE_STEPS.filter((c) => !t.includes(c)).length;
+      status.className = 'routine-status' + (nowDone ? ' ok' : '');
+      status.textContent = nowDone ? 'Core steps done. Today counts toward your streak.' : `Check off ${left} more core step${left === 1 ? '' : 's'} (morning cleanse, moisturize, SPF) to count today.`;
+      if (nowDone && !wasDone) toast(`Today counted. ${streakInfo().current} day streak.`);
+      onChange && onChange();
+    }));
+  };
+  draw();
+}
+
+/* ---- Shared: streak + calendar ---- */
+let calMonth = null;
+function mountStreak(container, photoDates) {
+  const now = new Date();
+  if (!calMonth) calMonth = { y: now.getFullYear(), m: now.getMonth() };
+  const draw = () => {
+    const { current, best, done } = streakInfo();
+    const { y, m } = calMonth;
+    const first = new Date(y, m, 1);
+    const days = new Date(y, m + 1, 0).getDate();
+    const offset = (first.getDay() + 6) % 7; // Monday first
+    const isCurrent = y === now.getFullYear() && m === now.getMonth();
+    const isFuture = new Date(y, m, 1) > now;
+    // Denominator: days elapsed this month, counted from whichever came first: account creation or first check-in.
+    const created = me()?.createdAt ? new Date(me().createdAt) : now;
+    const firstCheck = [...done].sort()[0];
+    const start = firstCheck && parseKey(firstCheck) < created ? parseKey(firstCheck) : new Date(created.getFullYear(), created.getMonth(), created.getDate());
+    let elapsed = 0, hit = 0;
+    for (let d = 1; d <= days; d++) {
+      const dt = new Date(y, m, d);
+      if (dt > now || dt < start) continue;
+      elapsed++;
+      if (done.has(dkey(dt))) hit++;
+    }
+    const pct = elapsed ? Math.round((hit / elapsed) * 100) : 0;
+    const monthName = first.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+    let cells = '';
+    for (let i = 0; i < offset; i++) cells += '<span class="d empty" aria-hidden="true"></span>';
+    for (let d = 1; d <= days; d++) {
+      const dt = new Date(y, m, d); const k = dkey(dt);
+      const cls = ['d'];
+      const isDone = done.has(k), isToday = k === todayKey(), hasPhoto = photoDates.has(k), fut = dt > now && !isToday;
+      if (isDone) cls.push('done'); if (isToday) cls.push('today'); if (hasPhoto) cls.push('photo'); if (fut) cls.push('future');
+      const lab = `${dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}${isToday ? ', today' : ''}: ${isDone ? 'routine completed' : fut ? 'upcoming' : 'not completed'}${hasPhoto ? ', photo saved' : ''}`;
+      cells += `<span class="${cls.join(' ')}" role="gridcell" aria-label="${lab}">${d}</span>`;
+    }
+    container.innerHTML = `
+      <div class="streak-grid">
+        <div class="streak-num">
+          <span class="big" aria-hidden="true">${current}</span>
+          <div class="meta">
+            <p class="label ink what">${current === 1 ? 'day streak' : 'day streak'}</p>
+            <p class="best">Best: ${best}</p>
+          </div>
+          <span class="visually-hidden">Current streak ${current} days. Best ${best} days.</span>
+        </div>
+        <div>
+          <div class="cal-head">
+            <button class="icon-btn" id="prevM" aria-label="Previous month">${ICON.back}</button>
+            <span class="month" aria-live="polite">${monthName}</span>
+            <button class="icon-btn" id="nextM" aria-label="Next month" ${isCurrent || isFuture ? 'disabled style="opacity:.3"' : ''}>${ICON.next}</button>
+          </div>
+          <p class="cal-stat">Consistency this month: <b>${hit} / ${elapsed} days (${pct}%)</b></p>
+          <div class="cal" role="grid" aria-label="Consistency calendar, ${monthName}">
+            ${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d) => `<span class="dow" aria-hidden="true">${d}</span>`).join('')}
+            ${cells}
+          </div>
+          <div class="legend" aria-hidden="true"><span><i class="done"></i>Completed</span><span><i class="today"></i>Today</span><span><i class="dot"></i>Photo</span></div>
+        </div>
+      </div>`;
+    $('#prevM', container).addEventListener('click', () => { calMonth = m === 0 ? { y: y - 1, m: 11 } : { y, m: m - 1 }; draw(); $('#prevM', container).focus(); });
+    $('#nextM', container).addEventListener('click', () => { if (isCurrent) return; calMonth = m === 11 ? { y: y + 1, m: 0 } : { y, m: m + 1 }; draw(); $('#nextM', container).focus(); });
+  };
+  draw();
+  return draw;
+}
+
+/* ---- Shared: photo capture ---- */
+function captureCard(onSaved) {
+  return `
+    <label class="capture card" for="photoIn">
+      <span class="cam">${ICON.camera}</span>
+      <span class="grow">
+        <span class="h3 serif" style="display:block">Capture today's skin</span>
+        <span class="small muted" style="display:block">Optional · stored only on this device</span>
+      </span>
+      <input type="file" id="photoIn" accept="image/*" capture="user" aria-label="Capture today's skin photo">
+    </label>`;
+}
+function bindCapture(onSaved) {
+  const input = $('#photoIn');
+  if (!input) return;
+  input.addEventListener('change', async () => {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    try {
+      toast('Saving…');
+      const blob = await compressImage(file);
+      const existed = (await Photos.list()).some((p) => p.date === todayKey());
+      await Photos.put(todayKey(), blob);
+      toast(existed ? "Today's photo replaced. Saved on this device." : 'Photo saved on this device.');
+      onSaved && onSaved();
+    } catch (e) {
+      console.error(e); toast('Sorry, that photo could not be saved.');
+    } finally { input.value = ''; }
+  });
+}
+
+function productsSection(p) {
+  const exclude = excludedFlags(p);
+  const list = (window.NARA_PRODUCTS[p.type] || []).filter((x) => !x.flags.some((f) => exclude.has(f)));
+  const hidden = (window.NARA_PRODUCTS[p.type] || []).length - list.length;
+  return `
+    <section class="section">
+      <p class="label">Examples, not sponsored</p>
+      <div class="section-head mt1"><h2 class="h2">Products for ${p.personalized ? `${esc(p.label.toLowerCase())} skin` : 'balanced skin'}</h2></div>
+      ${hidden ? `<p class="small muted" style="margin-bottom:16px">${hidden} example${hidden === 1 ? '' : 's'} hidden to suit your skin's needs.</p>` : ''}
+      <div class="products" role="list">
+        ${list.map((x) => `
+          <article class="product" role="listitem">
+            <span class="cat">${esc(x.category)}</span>
+            <h3>${esc(x.name)}</h3>
+            <p class="ing">${x.ingredients.map(esc).join(' · ')}</p>
+            <p class="why">${esc(x.why)}</p>
+          </article>`).join('')}
+      </div>
+      <p class="small muted mt1">Formulas change; always check the current label and patch test.</p>
+    </section>`;
+}
+
+/* ---- Home ---- */
+async function viewHome(token) {
+  const user = me();
+  const photos = await Photos.list().catch(() => []);
+  if (token !== routeToken) return;
+  const photoDates = new Set(photos.map((p) => p.date));
+  const p = skinProfile();
+  const h = new Date().getHours();
+  const greet = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+  const dateStr = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  const recent = photos.slice(-10).reverse();
+  render(`
+    <header class="greet">
+      <div>
+        <h1>${greet}, ${esc(user.firstName)}</h1>
+        <p class="date-caps">${esc(dateStr)}</p>
+      </div>
+      <a class="icon-btn" href="#/settings" aria-label="Settings">${ICON.settings}</a>
+    </header>
+
+    ${!p.personalized ? `
+    <a class="banner mt3" href="#/quiz/${firstUnanswered()}">
+      <span><strong>Finish your skin quiz to personalize your routine</strong><br><span class="small muted">${Object.keys(getAnswers()).length ? `Pick up at question ${firstUnanswered()} of ${TOTAL_Q}.` : 'Ten questions, two minutes.'}</span></span>
+      <span class="arrow" aria-hidden="true">→</span>
+    </a>` : `<p class="label mt2">Skin type · <span class="accent">${esc(p.label)}</span></p>`}
+
+    <section class="card streak" id="streak" aria-label="Streak and consistency"></section>
+
+    <section class="section">
+      <div class="section-head"><h2 class="h2">Today's routine</h2>${p.personalized ? '' : '<span class="label">Starter</span>'}</div>
+      <div id="routine"></div>
+    </section>
+
+    <section class="section">
+      <div class="section-head"><h2 class="h2">Daily skin photo</h2><a class="link-btn underline" href="#/progress">All</a></div>
+      ${captureCard()}
+      ${recent.length ? `<div class="strip" aria-label="Recent photos">${recent.map((ph) => `<a href="#/compare/${ph.date}" class="thumb"><img src="${blobUrl(ph.blob)}" alt="Skin photo from ${fmtDate(ph.date, { day: 'numeric', month: 'long' })}"><span>${fmtDate(ph.date)}</span></a>`).join('')}</div>` : ''}
+    </section>
+
+    ${productsSection(p)}
+  `, { tabbar: 'home' });
+  const redrawStreak = mountStreak($('#streak'), photoDates);
+  mountRoutine($('#routine'), redrawStreak);
+  bindCapture(() => route());
+  Push.sync();
+}
+
+/* ---- Routine tab ---- */
+function viewRoutine() {
+  const p = skinProfile();
+  const info = TYPE_INFO[p.type];
+  const notes = conditionNotes(p);
+  render(`
+    <div class="topbar"><span class="wordmark sm" aria-hidden="true">NARA</span><a class="icon-btn" href="#/settings" aria-label="Settings">${ICON.settings}</a></div>
+    <p class="label">${p.personalized ? `Tailored for ${esc(p.label)}` : 'Starter routine'}</p>
+    <h1 class="h1 mt1">Your routine</h1>
+    ${!p.personalized ? `<a class="banner mt3" href="#/quiz/${firstUnanswered()}"><span><strong>Finish your skin quiz to personalize your routine</strong></span><span class="arrow" aria-hidden="true">→</span></a>` : ''}
+    <div id="routine" class="mt3"></div>
+    <section class="section">
+      <div class="section-head"><h2 class="h2">How to approach your care</h2></div>
+      <ol class="principles">${info.principles.map(([a, b], i) => `<li><span class="n">${pad(i + 1)}</span><span><b>${esc(a)}</b>${esc(b)}</span></li>`).join('')}</ol>
+    </section>
+    ${notes.length ? `<section class="section"><div class="section-head"><h2 class="h2">Adjusted for you</h2></div>
+      <ol class="principles">${notes.map(([a, b], i) => `<li><span class="n">${pad(i + 1)}</span><span><b>${esc(a)}</b>${esc(b)}</span></li>`).join('')}</ol>
+      <p class="note mt3">${NOT_MEDICAL}</p></section>` : ''}
+    <section class="section">
+      <div class="section-head"><h2 class="h2">A few ground rules</h2></div>
+      <ol class="principles">
+        <li><span class="n">01</span><span><b>Core steps count.</b>Morning cleanse, moisturize and SPF mark the day on your calendar.</span></li>
+        <li><span class="n">02</span><span><b>Thin to thick.</b>Apply watery textures first, creams last, SPF on top in the morning.</span></li>
+        <li><span class="n">03</span><span><b>One new product at a time.</b>Give each two weeks before adding another.</span></li>
+      </ol>
+    </section>`, { tabbar: 'routine' });
+  mountRoutine($('#routine'));
+}
+
+/* ---- Progress (photos) ---- */
+async function viewProgress(token) {
+  const photos = await Photos.list().catch(() => []);
+  if (token !== routeToken) return;
+  const list = photos.slice().reverse();
+  render(`
+    <div class="topbar"><span class="wordmark sm" aria-hidden="true">NARA</span><a class="icon-btn" href="#/settings" aria-label="Settings">${ICON.settings}</a></div>
+    <p class="label">Progress</p>
+    <h1 class="h1 mt1">Your skin, over time</h1>
+    <p class="lede mt2">Same light, same angle, no makeup. Change shows up slowly, which is exactly why it is worth recording.</p>
+    <div class="mt4">${captureCard()}</div>
+    <section class="section">
+      <div class="section-head"><h2 class="h2">${list.length} photo${list.length === 1 ? '' : 's'}</h2>${list.length > 1 ? '<span class="label">Tap to compare</span>' : ''}</div>
+      ${list.length ? `<div class="photo-grid">${list.map((ph) => `<a href="#/compare/${ph.date}"><img src="${blobUrl(ph.blob)}" alt="Skin photo from ${fmtDate(ph.date, { day: 'numeric', month: 'long', year: 'numeric' })}"><span>${fmtDate(ph.date, { day: 'numeric', month: 'short', year: 'numeric' })}</span></a>`).join('')}</div>`
+        : '<div class="card quiet"><p class="muted">No photos yet. Your first one becomes the baseline everything else is compared to.</p></div>'}
+    </section>`, { tabbar: 'progress' });
+  bindCapture(() => route());
+}
+
+/* ---- Compare ---- */
+async function viewCompare(date, token) {
+  const photos = await Photos.list().catch(() => []);
+  if (token !== routeToken) return;
+  const cur = photos.find((p) => p.date === date);
+  if (!cur) return go('#/progress', true);
+  const earlier = photos.filter((p) => p.date < date);
+  const pick = earlier[0];
+  render(`
+    <div class="topbar"><a class="icon-btn" href="#/progress" id="back" aria-label="Back to progress">${ICON.back}</a><span class="label">Compare</span><span style="width:44px"></span></div>
+    <h1 class="h2">${fmtDate(date, { weekday: 'long', day: 'numeric', month: 'long' })}</h1>
+    ${earlier.length ? `
+    <label class="field mt3"><span class="label">Compare with an earlier day</span>
+      <select class="input" id="with">${earlier.map((p) => `<option value="${p.date}">${fmtDate(p.date, { day: 'numeric', month: 'long', year: 'numeric' })}</option>`).join('')}</select></label>` : ''}
+    <div class="compare mt3">
+      <figure id="left">${pick ? `<img src="${blobUrl(pick.blob)}" alt="Skin photo from ${fmtDate(pick.date, { day: 'numeric', month: 'long' })}"><figcaption>${fmtDate(pick.date)}</figcaption>` : '<div class="placeholder">No earlier photo yet. Capture more days to compare.</div><figcaption>Earlier</figcaption>'}</figure>
+      <figure><img src="${blobUrl(cur.blob)}" alt="Skin photo from ${fmtDate(date, { day: 'numeric', month: 'long' })}"><figcaption>${fmtDate(date)}</figcaption></figure>
+    </div>
+    <p class="small muted mt2">Optional · stored only on this device.</p>
+    <button class="btn block mt4" id="del">Delete this photo</button>`, { tabbar: 'progress' });
+  const sel = $('#with');
+  if (sel) sel.addEventListener('change', () => {
+    const p = earlier.find((x) => x.date === sel.value);
+    $('#left').innerHTML = `<img src="${blobUrl(p.blob)}" alt="Skin photo from ${fmtDate(p.date, { day: 'numeric', month: 'long' })}"><figcaption>${fmtDate(p.date)}</figcaption>`;
+  });
+  $('#del').addEventListener('click', async () => {
+    if (!confirm(`Delete the photo from ${fmtDate(date, { day: 'numeric', month: 'long' })}? This cannot be undone.`)) return;
+    await Photos.del(date); toast('Photo deleted.'); go('#/progress', true);
+  });
+}
+
+/* ---- Profile ---- */
+function viewProfile() {
+  const u = me();
+  const p = skinProfile();
+  render(`
+    <div class="topbar"><span class="wordmark sm" aria-hidden="true">NARA</span><a class="icon-btn" href="#/settings" aria-label="Settings">${ICON.settings}</a></div>
+    <p class="label">Profile</p>
+    <h1 class="display mt1">${esc(u.firstName)}</h1>
+    <p class="muted mt1">${esc(u.email)}</p>
+    <dl class="kv mt4 card">
+      <dt>Skin type</dt><dd>${p.personalized ? esc(p.label) : 'Not yet known'}</dd>
+      <dt>Goals</dt><dd>${u.goals?.length ? u.goals.map(esc).join(', ') : '—'}</dd>
+      <dt>Current streak</dt><dd>${streakInfo().current} days</dd>
+      <dt>Member since</dt><dd>${new Date(u.createdAt).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</dd>
+    </dl>
+    <ul class="list mt4">
+      ${p.personalized ? `<li><a href="#/results">Your skin results <span class="chev">→</span></a></li>` : `<li><a href="#/quiz/${firstUnanswered()}">Finish the skin quiz <span class="chev">→</span></a></li>`}
+      <li><button id="retake">Retake the quiz <span class="chev">→</span></button></li>
+      <li><a href="#/settings">Settings &amp; privacy <span class="chev">→</span></a></li>
+      <li><a href="#/privacy">Privacy Notice <span class="chev">→</span></a></li>
+      <li><button id="logout">Log out <span class="chev">→</span></button></li>
+    </ul>`, { tabbar: 'profile' });
+  $('#retake').addEventListener('click', () => {
+    if (!confirm('Retake the quiz? Your previous answers will be cleared.')) return;
+    U.del('answers'); U.del('results'); U.del('q10'); U.set('quizPos', 1);
+    go('#/quiz/1');
+  });
+  $('#logout').addEventListener('click', logout);
+}
+
+/* ---- Settings ---- */
+function viewSettings() {
+  const hasHealth = !!getConditions();
+  render(`
+    <div class="topbar"><a class="icon-btn" href="#/profile" aria-label="Back to profile" id="back">${ICON.back}</a><span class="label">Settings</span><span style="width:44px"></span></div>
+    <h1 class="h1">Settings</h1>
+
+    <section class="section">
+      <div class="section-head"><h2 class="h3">App</h2></div>
+      <dl class="kv card quiet">
+        <dt>Version</dt><dd id="ver">${APP_VERSION}</dd>
+        <dt>Updates</dt><dd id="swState">${'serviceWorker' in navigator ? 'Automatic' : 'Not supported'}</dd>
+      </dl>
+      <button class="btn block sm mt2" id="check">Check for updates</button>
+    </section>
+
+    ${SB.on && SB.session() ? `
+    <section class="section">
+      <div class="section-head"><h2 class="h3">Account</h2></div>
+      <dl class="kv card quiet"><dt>Signed in as</dt><dd>${esc(SB.session().user.email)}</dd><dt>Sign-in</dt><dd>Supabase</dd></dl>
+    </section>` : ''}
+
+    <section class="section" id="reminders">
+      <div class="section-head"><h2 class="h3">Reminders</h2></div>
+      ${reminderBody()}
+    </section>
+
+    <section class="section">
+      <div class="section-head"><h2 class="h3">Privacy</h2></div>
+      <p class="small muted" style="margin-bottom:16px">${SB.on ? 'Your skin data, photos and check-ins are stored on this device only.' : 'Everything Nara knows about you is stored on this device only.'}</p>
+      <ul class="list">
+        <li><a href="#/privacy">Privacy Notice <span class="chev">→</span></a></li>
+        <li><button id="withdraw" ${hasHealth ? '' : 'disabled aria-disabled="true" style="opacity:.45"'}>
+          <span>Withdraw consent and delete health info<br><span class="small muted">${hasHealth ? 'Removes your skin conditions only.' : 'No health information is stored.'}</span></span><span class="chev">→</span></button></li>
+        <li><button id="wipe"><span>Delete all my data<br><span class="small muted">${SB.on ? 'Your account, answers, check-ins and photos.' : 'Profile, answers, check-ins and photos.'} Logs you out.</span></span><span class="chev">→</span></button></li>
+      </ul>
+    </section>
+
+    <section class="section">
+      <div class="section-head"><h2 class="h3">Demo mode</h2></div>
+      <p class="small muted" style="margin-bottom:16px">Fill the past three weeks with sample check-ins to preview the calendar and streak.</p>
+      <button class="btn block" id="demo">Add 3 weeks of sample check-ins</button>
+    </section>
+
+    <section class="section">
+      <button class="btn primary block" id="logout">Log out</button>
+    </section>`, { tabbar: 'profile' });
+
+  $('#back').addEventListener('click', (e) => { e.preventDefault(); history.length > 1 ? history.back() : go('#/profile'); });
+  $('#check').addEventListener('click', async () => {
+    if (!swReg) return toast('Updates are automatic when installed from the web.');
+    toast('Checking…');
+    try { await swReg.update(); toast(swReg.installing || swReg.waiting ? 'Update found. Reloading…' : `You are on the newest version (${APP_VERSION}).`); }
+    catch { toast('Offline. Nara will check again next time.'); }
+  });
+  $('#withdraw').addEventListener('click', () => {
+    if (!getConditions()) return;
+    if (!confirm('Withdraw consent and permanently delete your skin condition information?')) return;
+    U.del('conditions'); U.set('q10', 'declined');
+    toast('Health information deleted.'); viewSettings();
+  });
+  bindReminders();
+  $('#wipe').addEventListener('click', async () => {
+    const remote = SB.on && SB.session();
+    if (!confirm(remote
+      ? 'Delete your Nara account and all Nara data on this device? This removes your account, answers, check-ins and photos, and cannot be undone.'
+      : 'Delete all Nara data on this device? This removes every account, answer, check-in and photo, and cannot be undone.')) return;
+    if (remote) {
+      try { await Push.disable().catch(() => {}); await SB.deleteAccount(); }
+      catch (e) { toast(e instanceof TypeError ? "You're offline. Connect and try again to delete your account." : `Could not delete your account: ${e.message}`); return; }
+    }
+    Object.keys(localStorage).filter((k) => k.startsWith('nara:')).forEach((k) => localStorage.removeItem(k));
+    Object.keys(sessionStorage).filter((k) => k.startsWith('nara:')).forEach((k) => sessionStorage.removeItem(k));
+    await Photos.deleteAll();
+    calMonth = null;
+    toast('All data deleted.');
+    go('#/', true);
+  });
+  $('#demo').addEventListener('click', () => {
+    const c = getChecks();
+    const extras = ['am-serum', 'pm-cleanse', 'pm-serum', 'pm-moisturize', 'pm-treat', 'am-tone'];
+    const miss = new Set([16, 9]);
+    for (let i = 21; i >= 1; i--) {
+      if (miss.has(i)) continue;
+      const k = dkey(addDays(new Date(), -i));
+      const set = new Set([...(c[k] || []), ...CORE_STEPS, ...extras.filter((_, j) => (i + j) % 3 !== 0)]);
+      c[k] = [...set];
+    }
+    // One partial day so the calendar shows a "missed" pattern honestly
+    const partial = dkey(addDays(new Date(), -9)); c[partial] = ['am-cleanse', 'pm-cleanse'];
+    U.set('checks', c);
+    calMonth = null;
+    toast('Sample check-ins added.');
+    go('#/home');
+  });
+  $('#logout').addEventListener('click', logout);
+}
+
+function reminderBody() {
+  if (!Push.supported()) return `<p class="small muted">This browser can't show notifications. On iPhone, add Nara to your Home Screen first (iOS 16.4 or later), then open it from there.</p>`;
+  if (!Push.available()) return `<p class="small muted">Reminders switch on once Nara's Supabase project and push keys are set up (see SUPABASE_SETUP.md).</p>`;
+  const p = Push.prefs();
+  const blocked = Notification.permission === 'denied';
+  return `
+    <p class="small muted" style="margin-bottom:8px">A gentle nudge for your morning and evening routine. Messages never include personal or health details.</p>
+    ${blocked ? '<p class="note mt1" style="margin-bottom:8px">Notifications are blocked for Nara. Allow them in your browser or phone settings to use reminders.</p>' : ''}
+    <label class="check"><input type="checkbox" id="remOn" ${p.enabled ? 'checked' : ''} ${blocked ? 'disabled' : ''}><span class="box" aria-hidden="true"></span><span>Routine reminders</span></label>
+    <div id="remTimes" class="card quiet mt1" ${p.enabled ? '' : 'hidden'}>
+      <div class="row between">
+        <label class="check grow"><input type="checkbox" id="amOn" ${p.amOn ? 'checked' : ''}><span class="box" aria-hidden="true"></span><span>Morning</span></label>
+        <input class="input" type="time" id="amTime" value="${esc(p.am)}" aria-label="Morning reminder time" style="width:168px;padding:0 12px">
+      </div>
+      <div class="row between mt1">
+        <label class="check grow"><input type="checkbox" id="pmOn" ${p.pmOn ? 'checked' : ''}><span class="box" aria-hidden="true"></span><span>Evening</span></label>
+        <input class="input" type="time" id="pmTime" value="${esc(p.pm)}" aria-label="Evening reminder time" style="width:168px;padding:0 12px">
+      </div>
+      <p class="small muted mt2">Times follow this device's time zone.</p>
+    </div>`;
+}
+
+function bindReminders() {
+  const on = $('#remOn');
+  if (!on) return;
+  const times = $('#remTimes');
+  const read = () => ({ enabled: on.checked, amOn: $('#amOn').checked, am: $('#amTime').value || '08:00', pmOn: $('#pmOn').checked, pm: $('#pmTime').value || '21:30' });
+  on.addEventListener('change', async () => {
+    on.disabled = true;
+    try {
+      if (on.checked) { await Push.enable(read()); toast('Reminders on.'); }
+      else { await Push.disable(); toast('Reminders off. Your reminder settings were deleted.'); }
+    } catch (e) {
+      on.checked = !on.checked;
+      toast(e instanceof TypeError ? "Couldn't reach the server. Try again when you're online." : e.message);
+    }
+    on.disabled = false;
+    times.hidden = !on.checked;
+  });
+  let t;
+  times.addEventListener('change', () => {
+    clearTimeout(t);
+    t = setTimeout(async () => {
+      try { await Push.save(read()); toast('Reminder times saved.'); }
+      catch (e) { toast(e instanceof TypeError ? "Couldn't reach the server. Try again when you're online." : e.message); }
+    }, 400);
+  });
+}
+
+async function logout() {
+  if (SB.on && SB.session()) {
+    try { await Push.disable(); } catch {}
+    await SB.signOut();
+  }
+  LS.del('session'); calMonth = null; go('#/', true);
+}
+
+/* ==========================================================================
+   Router
+   ========================================================================== */
+const PUBLIC = new Set(['/', '/signup', '/login', '/privacy']);
+const isLoggedIn = () => !!(uid() && me() && (!SB.on || SB.session()));
+let routeToken = 0;
+
+function route() {
+  cleanupFns.forEach((fn) => { try { fn(); } catch {} }); cleanupFns = [];
+  objectUrls.forEach((u) => URL.revokeObjectURL(u)); objectUrls = [];
+  const token = ++routeToken;
+  if (SB.on && /(^#|&)(access_token|error_description|error)=/.test(location.hash)) return handleAuthRedirect();
+  const path = (location.hash.replace(/^#/, '') || '/').replace(/\/+$/, '') || '/';
+  if (uid() && !isLoggedIn()) LS.del('session');
+  const logged = isLoggedIn();
+
+  if (!logged && !PUBLIC.has(path)) return go('#/', true);
+  if (logged && (path === '/' || path === '/signup' || path === '/login')) {
+    return go(U.get('introSeen') ? '#/home' : '#/intro', true);
+  }
+
+  let m;
+  if (path === '/') return viewSplash();
+  if (path === '/signup') return viewSignup();
+  if (path === '/login') return viewLogin();
+  if (path === '/privacy') return viewPrivacy();
+  if (path === '/intro') return viewIntro();
+  if (path === '/start') return viewChoice();
+  if ((m = path.match(/^\/quiz\/(\d+)$/))) return viewQuiz(Number(m[1]));
+  if (path === '/quiz') return go(`#/quiz/${firstUnanswered()}`, true);
+  if (path === '/results') return viewResults();
+  if (path === '/home') return viewHome(token);
+  if (path === '/routine') return viewRoutine();
+  if (path === '/progress') return viewProgress(token);
+  if ((m = path.match(/^\/compare\/(\d{4}-\d{2}-\d{2})$/))) return viewCompare(m[1], token);
+  if (path === '/profile') return viewProfile();
+  if (path === '/settings') return viewSettings();
+  if (path === '/reset' && SB.on) return viewReset();
+  return go(logged ? '#/home' : '#/', true);
+}
+
+window.addEventListener('hashchange', route);
+window.addEventListener('DOMContentLoaded', route);
+// Re-render the home screen when returning to it on a new day (streak / date roll-over).
+let lastDay = todayKey();
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && todayKey() !== lastDay) { lastDay = todayKey(); route(); }
+});
+
+/* ==========================================================================
+   Service worker: auto-update on every launch and every return to foreground
+   ========================================================================== */
+let swReg = null;
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+  const hadController = !!navigator.serviceWorker.controller;
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register(`sw.js?v=${APP_VERSION}`).then((reg) => {
+      swReg = reg;
+      reg.update().catch(() => {});
+    }).catch((e) => console.warn('SW registration failed', e));
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && swReg) swReg.update().catch(() => {});
+  });
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    // First install also fires controllerchange (clients.claim): nothing to refresh then.
+    if (!hadController || reloading) return;
+    // Guard against reload loops: at most one automatic reload per 10 seconds.
+    const last = Number(sessionStorage.getItem('nara:swReloadAt') || 0);
+    if (Date.now() - last < 10000) return;
+    reloading = true;
+    sessionStorage.setItem('nara:swReloadAt', String(Date.now()));
+    location.reload();
+  });
+}
