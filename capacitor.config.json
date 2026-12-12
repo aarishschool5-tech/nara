@@ -5,5 +5,15 @@
   "ios": {
     "contentInset": "never",
     "backgroundColor": "#F0EAD6"
+  },
+  "plugins": {
+    "PushNotifications": {
+      "presentationOptions": [
+        "badge",
+        "sound",
+        "banner",
+        "list"
+      ]
+    }
   }
 }

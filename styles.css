@@ -65,13 +65,19 @@ p { margin: 0; }
 .visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* ---------- App frame ---------- */
-#app { min-height: 100vh; min-height: 100dvh; }
+/* App shell: the frame never scrolls. Only #scroll does, and the tab bar is a normal part of the
+   frame, not position: fixed, so iOS can't leave it stuck halfway up the screen when it
+   miscalculates the screen height (after rotating, the keyboard, or returning to the app). */
+html.app, html.app body { height: 100%; overflow: hidden; }
+html.app body { position: fixed; inset: 0; }
+#app { position: absolute; inset: 0; display: flex; flex-direction: column; }
+#scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; }
 main {
   max-width: var(--maxw); margin: 0 auto;
   padding: calc(var(--safe-top) + var(--s3)) calc(var(--safe-right) + var(--s3)) calc(var(--safe-bottom) + var(--s6)) calc(var(--safe-left) + var(--s3));
-  min-height: 100vh; min-height: 100dvh;
+  min-height: 100%;
 }
-main.with-tabbar { padding-bottom: calc(var(--tabbar-h) + var(--safe-bottom) + var(--s5)); }
+main.with-tabbar { padding-bottom: var(--s5); }
 main.full { padding: 0; max-width: none; }
 
 .screen { animation: enter var(--t-med) var(--ease) both; }
@@ -384,7 +390,7 @@ select.input { background-image: linear-gradient(45deg, transparent 50%, var(--i
 
 /* ---------- Tab bar ---------- */
 .tabbar {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+  position: relative; flex: none; z-index: 20;
   background: var(--ink); color: var(--bg);
   padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left);
 }
@@ -576,7 +582,6 @@ html.rot body { position: fixed; top: 0; left: 0; width: 100vh; width: 100dvh; h
 html.rot-l body { transform: translateY(100vh) rotate(-90deg); transform: translateY(100dvh) rotate(-90deg); --safe-top: env(safe-area-inset-left, 0px); --safe-bottom: env(safe-area-inset-right, 0px); --safe-left: 0px; --safe-right: 0px; }
 html.rot-r body { transform: translateX(100vw) rotate(90deg); transform: translateX(100dvw) rotate(90deg); --safe-top: env(safe-area-inset-right, 0px); --safe-bottom: env(safe-area-inset-left, 0px); --safe-left: 0px; --safe-right: 0px; }
 html.rot #app { height: 100%; }
-html.rot main { height: 100%; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 
 /* My products (Plus) */
 .mine { display: flex; align-items: center; gap: 12px; margin: 0 0 var(--s2) 44px; padding: 8px; border: var(--hair); background: var(--ink-04); }

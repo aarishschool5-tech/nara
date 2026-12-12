@@ -47,3 +47,6 @@ as $$
 $$;
 revoke execute on function public.delete_user() from public, anon;
 grant execute on function public.delete_user() to authenticated;
+
+-- 3) iPhone app reminders (added in 1.7.0). Apple push tokens are stored as endpoint 'apns:<token>'.
+alter table public.push_subscriptions add column if not exists platform text not null default 'web';

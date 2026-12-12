@@ -42,6 +42,7 @@ RevenueCat tells Supabase who has Plus (through the `revenuecat-webhook` functio
    Each needs a display name, a description and a review screenshot (a screenshot of the Nara Plus screen works).
 5. **Users and Access → Integrations → In-App Purchase**: create an **In-App Purchase key** and download the `.p8` file. RevenueCat needs it. Keep the file private.
 6. Optional but recommended: join the **App Store Small Business Program**, so Apple takes 15% instead of 30%.
+7. **For reminders: Certificates, Identifiers & Profiles → Keys → +**: name it "Nara push", tick **Apple Push Notifications service (APNs)**, and download the `.p8` file (Apple lets you download it only once). Note the **Key ID** shown next to it, and your **Team ID** (top right of the developer site, under your name). Keep the `.p8` file private.
 
 ## Part 4 · RevenueCat
 
@@ -70,7 +71,16 @@ RevenueCat tells Supabase who has Plus (through the `revenuecat-webhook` functio
    - `REVENUECAT_WEBHOOK_AUTH` = the webhook password from Part 4, step 9
 3. **Edge Functions → Deploy a new function → Via Editor**: name it `revenuecat-webhook`, paste in `supabase/functions/revenuecat-webhook/index.ts`, and **Deploy**. Then in its settings turn **Verify JWT off** (RevenueCat can't send a Supabase login; the webhook password protects it instead).
 4. In RevenueCat's webhook page, click **Send test event**. In Supabase, **Edge Functions → revenuecat-webhook → Logs** should show a `200`.
-5. **Before real users:** upgrade Nara's Supabase project to **Pro** ($25 a month). Free projects pause after a week without activity, which would lock people out, and Pro adds daily backups.
+5. **iPhone reminders:**
+   - **SQL Editor:** run all of `supabase/setup.sql` again. It's safe to re-run, and adds the column that marks iPhone devices.
+   - **Edge Functions → Secrets**, add:
+     - `APNS_KEY_ID` = the Key ID from Part 3, step 7
+     - `APNS_TEAM_ID` = your Team ID
+     - `APNS_BUNDLE_ID` = your bundle ID, for example `com.yourname.nara`
+     - `APNS_PRIVATE_KEY` = the whole contents of the `.p8` file, including the `-----BEGIN PRIVATE KEY-----` and `-----END PRIVATE KEY-----` lines. Open it in TextEdit to copy it.
+   - **Edge Functions → send-reminders → Code:** paste in the new `supabase/functions/send-reminders/index.ts` and **Deploy** (Verify JWT stays off).
+   - Test from the iPhone app: **Settings → Reminders**, turn them on, then **Send a test reminder**.
+6. **Before real users:** upgrade Nara's Supabase project to **Pro** ($25 a month). Free projects pause after a week without activity, which would lock people out, and Pro adds daily backups.
 
 ## Part 6 · Build the iPhone app (on the Mac)
 
@@ -99,7 +109,7 @@ npm run ios:open
 In Xcode:
 
 1. Click **App** in the left sidebar → **Signing & Capabilities** → choose your **Team**, and check the bundle ID matches.
-2. Add the **In-App Purchase** capability (**+ Capability**).
+2. Click **+ Capability** and add **In-App Purchase** and **Push Notifications**.
 3. Plug in your iPhone, pick it at the top, and press **Run** to try it.
 4. To test buying Plus without paying, use a **Sandbox account** (App Store Connect → Users and Access → Sandbox).
 5. When it works: **Product → Archive → Distribute App → App Store Connect → Upload**.
@@ -126,10 +136,18 @@ Review usually takes 1–3 days. Common reasons for rejection, already handled i
 - No free unlock of paid features in the store build ✔
 - Works without being a plain website: camera, offline use, routine tracking ✔
 
+## Already set up in the iPhone project
+
+- **App icon:** the N monogram at 1024 × 1024 (Xcode makes the other sizes from it).
+- **Launch screen:** plain eggshell, so it flows straight into Nara's own start-up animation.
+- **Portrait only** and **light appearance**, so the app never rotates and never switches to dark mode.
+- **iPhone only.** iPad isn't offered, so Apple won't ask for iPad screenshots.
+- **Camera and photo permission messages**, which Apple requires before the camera opens.
+- **Export compliance** answered ("no non-exempt encryption"), so you skip that question on every upload.
+- **Reminders through Apple's push service** (APNs), once the Part 5 secrets are added.
+
 ## What's still to build (Phase 2)
 
-- **Native push reminders.** Web push doesn't work inside the iPhone app. Reminders need switching to Apple's push service (APNs) before submission, or the reminder settings should be hidden in the app until then.
-- **App icon and launch screen** in Xcode at every size Apple needs.
 - **Ask Nara** (the AI chat), Product check and the conflict checker.
 - **Backup and sync** of routines and check-ins across phones.
 

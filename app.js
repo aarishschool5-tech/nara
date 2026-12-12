@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.7.0';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -127,9 +127,40 @@ const privacyLine = (cls) => `<p class="privacy-line ${cls}">${SB.on
 
 /* ---------- Push reminders ---------- */
 const b64urlToBytes = (s) => { const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
+// In the iPhone app, reminders use Apple's push service through the Capacitor plugin.
+const PN = () => window.Capacitor?.Plugins?.PushNotifications;
 const Push = {
-  supported() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; },
-  available() { return SB.on && !!CFG.VAPID_PUBLIC_KEY && !isNative(); }, // the iPhone app needs native (APNs) push, coming next
+  native() { return isNative() && !!PN(); },
+  supported() { return this.native() || ('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window); },
+  available() { return SB.on && (this.native() || !!CFG.VAPID_PUBLIC_KEY); },
+  _perm: 'default',
+  /* 'granted' | 'denied' | 'default', synchronous for rendering. Native state is refreshed by checkPerm(). */
+  perm() { return this.native() ? this._perm : (window.Notification ? Notification.permission : 'denied'); },
+  async checkPerm() {
+    if (!this.native()) return this.perm();
+    try { const r = await PN().checkPermissions(); this._perm = r.receive === 'granted' ? 'granted' : r.receive === 'denied' ? 'denied' : 'default'; } catch {}
+    return this._perm;
+  },
+  /* Ask Apple for this phone's push token. */
+  nativeToken() {
+    return new Promise((resolve, reject) => {
+      const hs = [];
+      const done = (fn, v) => { hs.forEach((h) => h.remove && h.remove()); clearTimeout(t); fn(v); };
+      const t = setTimeout(() => done(reject, new Error("Apple didn't answer. Check your connection and try again.")), 15000);
+      Promise.all([
+        PN().addListener('registration', (tok) => { LS.set('apnsToken', tok.value); done(resolve, tok.value); }),
+        PN().addListener('registrationError', (e) => done(reject, new Error('This phone could not register for notifications' + (e?.error ? `: ${e.error}` : '.')))),
+      ]).then((h) => { hs.push(...h); return PN().register(); }).catch((e) => done(reject, e));
+    });
+  },
+  async endpointBody(create) {
+    if (this.native()) {
+      const tok = (!create && LS.get('apnsToken')) || await this.nativeToken();
+      return { endpoint: `apns:${tok}`, p256dh: '', auth: '', platform: 'ios' };
+    }
+    const j = (await this.subscription(true)).toJSON();
+    return { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, platform: 'web' };
+  },
   prefs() { return { enabled: false, amOn: true, am: '08:00', pmOn: true, pm: '21:30', ...(U.get('reminders') || {}) }; },
   async subscription(create) {
     const reg = await navigator.serviceWorker.ready;
@@ -138,20 +169,28 @@ const Push = {
     return sub;
   },
   async enable(prefs) {
+    if (this.native()) {
+      const r = await PN().requestPermissions();
+      this._perm = r.receive === 'granted' ? 'granted' : r.receive === 'denied' ? 'denied' : 'default';
+      if (this._perm !== 'granted') throw new Error(this._perm === 'denied'
+        ? 'Notifications are off for Nara. Turn them on in Settings → Notifications → Nara, then try again.'
+        : 'Notifications were not allowed.');
+      await this.save({ ...prefs, enabled: true }, null, true);
+      return;
+    }
     const perm = await Notification.requestPermission();
     if (perm !== 'granted') throw new Error(perm === 'denied'
       ? 'Notifications are blocked for Nara. Allow them in your browser or phone settings, then try again.'
       : 'Notifications were not allowed.');
-    await this.save({ ...prefs, enabled: true }, await this.subscription(true));
+    await this.save({ ...prefs, enabled: true });
   },
-  async save(prefs, sub) {
-    sub = sub || await this.subscription(true);
-    const j = sub.toJSON();
+  async save(prefs, _unused, fresh = false) {
+    const ep = await this.endpointBody(fresh);
     await SB.req('/rest/v1/push_subscriptions', {
       query: '?on_conflict=endpoint', token: await SB.token(),
       headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
       body: {
-        user_id: SB.session().user.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth,
+        user_id: SB.session().user.id, ...ep,
         am_enabled: prefs.amOn, am_time: prefs.am, pm_enabled: prefs.pmOn, pm_time: prefs.pm,
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', updated_at: new Date().toISOString(),
       },
@@ -161,6 +200,13 @@ const Push = {
   },
   async disable() {
     U.set('reminders', { ...this.prefs(), enabled: false });
+    if (this.native()) {
+      const tok = LS.get('apnsToken');
+      if (tok && SB.on && SB.session()) {
+        await SB.req('/rest/v1/push_subscriptions', { method: 'DELETE', query: `?endpoint=eq.${encodeURIComponent('apns:' + tok)}`, token: await SB.token(), headers: { Prefer: 'return=minimal' } });
+      }
+      return;
+    }
     if (!this.supported()) return;
     const reg = await navigator.serviceWorker.getRegistration();
     const sub = reg && await reg.pushManager.getSubscription();
@@ -174,7 +220,9 @@ const Push = {
   /* Once a day: refresh the time zone and re-create the subscription if the browser dropped it. */
   async sync() {
     const p = this.prefs();
-    if (!p.enabled || !this.available() || !this.supported() || Notification.permission !== 'granted') return;
+    if (!p.enabled || !this.available() || !this.supported()) return;
+    if (this.native()) await this.checkPerm();
+    if (this.perm() !== 'granted') return;
     if (U.get('pushSyncedOn') === todayKey()) return;
     try { await this.save(p); } catch (e) { console.warn('Reminder sync failed', e); }
   },
@@ -663,7 +711,7 @@ function render(html, { tabbar = null, full = false } = {}) {
     nav.innerHTML = `<ul>${items.map(([k, l]) => `<li><a href="#/${k}" ${tabbar === k ? 'aria-current="page"' : ''}>${ICON[k]}<span>${l}</span></a></li>`).join('')}</ul>`;
     nav.hidden = false;
   } else { nav.hidden = true; nav.innerHTML = ''; }
-  window.scrollTo(0, 0); m.scrollTop = 0;
+  window.scrollTo(0, 0); m.scrollTop = 0; const sc = document.getElementById('scroll'); if (sc) sc.scrollTop = 0;
   const h = m.querySelector('h1');
   if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); }
   else m.focus({ preventScroll: true });
@@ -1198,7 +1246,7 @@ const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.p
 const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 function nudgeMode() {
   if (U.get('nudgeShown') || !SB.on || !CFG.VAPID_PUBLIC_KEY) return null;
-  if (Push.supported()) return Notification.permission !== 'denied' && !Push.prefs().enabled ? 'ask' : null;
+  if (Push.supported()) return Push.perm() !== 'denied' && !Push.prefs().enabled ? 'ask' : null;
   return isIOS() && !isStandalone() ? 'ios' : null;
 }
 function viewNudge() {
@@ -2393,11 +2441,10 @@ function viewSettings() {
 }
 
 function reminderBody(opts = {}) {
-  if (isNative()) return `<p class="small muted">Reminders are coming to the app soon.</p>`;
   if (!Push.supported()) return `<p class="small muted">This browser can't show notifications. On iPhone, add Nara to your Home Screen first (iOS 16.4 or later), then open it from there.</p>`;
   if (!Push.available()) return `<p class="small muted">Reminders aren't available in this version of Nara yet.</p>`;
   const p = Push.prefs();
-  const blocked = Notification.permission === 'denied';
+  const blocked = Push.perm() === 'denied';
   return `
     <p class="small muted" style="margin-bottom:8px">A gentle nudge for your morning and evening routine. Messages never include personal or health details.</p>
     ${blocked ? '<p class="note mt1" style="margin-bottom:8px">Notifications are blocked for Nara. Allow them in your browser or phone settings to use reminders.</p>' : ''}
@@ -2537,6 +2584,8 @@ function route() {
 
 window.addEventListener('hashchange', route);
 window.addEventListener('DOMContentLoaded', () => { if (isLoggedIn()) Plus.refresh({ force: true }); });
+// iPhone app: learn whether notifications are allowed before Settings or Routine draws the reminder switch.
+window.addEventListener('DOMContentLoaded', () => { if (Push.native()) Push.checkPerm(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && isLoggedIn()) Plus.refresh(); });
 window.addEventListener('DOMContentLoaded', route);
 // Re-render the home screen when returning to it on a new day (streak / date roll-over).
