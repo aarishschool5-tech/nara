@@ -742,6 +742,8 @@ body.doc { background: var(--bg); }
 
 /* Keyboard open: hide the tab bar so the text box sits right above the keyboard */
 html.kb .tabbar { display: none; }
+html.app #app { bottom: var(--kb, 0px); }
+html.kb main { padding-bottom: var(--s3); }
 
 /* Past analyses */
 .past-list .block { display: block; }

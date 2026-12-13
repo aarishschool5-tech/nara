@@ -14,6 +14,10 @@
         "banner",
         "list"
       ]
+    },
+    "Keyboard": {
+      "resize": "none",
+      "resizeOnFullScreen": false
     }
   }
 }

@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.9.1';
+const APP_VERSION = '1.9.2';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -1813,6 +1813,11 @@ function saveAnalysis(r, ai) {
 function pastAnalysesList(limit) {
   const h = analysisHistory();
   if (!h.length) return '';
+  // Free plan: the row is there, opening it explains it's part of Plus
+  if (!isPlus()) return `
+    <section class="panel">
+      <ul class="list past-list"><li><a href="#/analysis/past"><span class="grow"><span class="block">Past analyses</span><span class="small muted">See how your routine has changed over time</span></span><span class="chev" aria-hidden="true">→</span></a></li></ul>
+    </section>`;
   const rows = h.slice(0, limit || h.length).map((x) => `
     <li><a href="#/analysis/past/${x.id}"><span class="grow"><span class="block">${esc(fmtDate(x.r.date, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }))}</span>${x.r.headline ? `<span class="small muted">${esc(String(x.r.headline).slice(0, 90))}</span>` : ''}</span><span class="chev" aria-hidden="true">→</span></a></li>`).join('');
   return `
@@ -2053,6 +2058,16 @@ async function viewAnalysis(token, { last = false, past = null } = {}) {
     bindBack();
   };
 
+  if ((last || past) && !isPlus()) {
+    render(`${head}
+      <section class="panel out">
+        <span class="out-icon">${ICON.lock}</span>
+        <h1 class="h2">Past analyses are part of Nara Plus</h1>
+        <p class="muted mt2">Keep every analysis and watch how your routine improves over time. Nara Plus also gives you unlimited analyses and Ask Nara, your personal skin guide.</p>
+        <a class="btn primary block mt3" href="#/plus">See Nara Plus</a>
+      </section>`, { tabbar: 'ask' });
+    return bindBack();
+  }
   if (last && (savedAI || saved)) return showReport('Your last analysis', savedAI || saved, !!savedAI);
   if (past === 'all') {
     render(`${head}<header class="page-head"><h1 class="h1">Past analyses</h1><p class="sub">Your routine over time</p></header>
@@ -3175,17 +3190,33 @@ if (Launch.el) {
   Launch.play(); // once per cold start; coming back to an app that's still open doesn't replay it
 }
 
-/* Hide the tab bar while the keyboard is up, so only the text box shows above it. */
+/* While typing: hide the tab bar, shrink the app above the keyboard, and scroll the text box into view. */
 (() => {
-  // iPhone app: no grey Previous/Next/Done toolbar above the keyboard
+  const root = document.documentElement;
+  const typing = (el) => el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|file|range|color)$/i.test(el.type)) || el.isContentEditable);
+  const setKb = (h) => root.style.setProperty('--kb', `${Math.max(0, Math.round(h || 0))}px`);
+  const reveal = () => {
+    const el = document.activeElement;
+    if (!typing(el)) return;
+    setTimeout(() => el.scrollIntoView({ block: 'center', behavior: reduceMotion() ? 'auto' : 'smooth' }), 80);
+  };
+  // iPhone app: the keyboard plugin reports the keyboard's height (Capacitor config: resize "none")
   const kbd = capPlugin('Keyboard');
   if (kbd) {
     kbd.setAccessoryBarVisible({ isVisible: false }).catch(() => {});
-    kbd.addListener('keyboardWillShow', () => document.documentElement.classList.add('kb'));
-    kbd.addListener('keyboardWillHide', () => document.documentElement.classList.remove('kb'));
+    kbd.addListener('keyboardWillShow', (info) => { root.classList.add('kb'); setKb(info?.keyboardHeight); reveal(); });
+    kbd.addListener('keyboardWillHide', () => { root.classList.remove('kb'); setKb(0); });
+  } else if (window.visualViewport) {
+    // Browsers: the visual viewport shrinks when the on-screen keyboard opens
+    const vv = window.visualViewport;
+    const onVV = () => {
+      const h = window.innerHeight - vv.height - vv.offsetTop;
+      setKb(h > 80 ? h : 0);
+      if (h > 80) reveal();
+    };
+    vv.addEventListener('resize', onVV);
   }
-  const typing = (el) => el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|file|range|color)$/i.test(el.type)) || el.isContentEditable);
   let t;
-  document.addEventListener('focusin', (e) => { if (typing(e.target)) { clearTimeout(t); document.documentElement.classList.add('kb'); } });
-  document.addEventListener('focusout', () => { clearTimeout(t); t = setTimeout(() => { if (!typing(document.activeElement)) document.documentElement.classList.remove('kb'); }, 80); });
+  document.addEventListener('focusin', (e) => { if (typing(e.target)) { clearTimeout(t); root.classList.add('kb'); reveal(); } });
+  document.addEventListener('focusout', () => { clearTimeout(t); t = setTimeout(() => { if (!typing(document.activeElement)) { root.classList.remove('kb'); if (!kbd) setKb(0); } }, 80); });
 })();
