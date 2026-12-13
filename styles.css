@@ -739,3 +739,6 @@ body.doc { background: var(--bg); }
 .composer .send svg { width: 20px; height: 20px; }
 .link-btn { font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; text-decoration: underline; min-height: 44px; padding: 0 4px; color: var(--ink-72); }
 @media (prefers-reduced-motion: reduce) { .bubble.typing span { animation: none; opacity: 0.6; } }
+
+/* Keyboard open: hide the tab bar so the text box sits right above the keyboard */
+html.kb .tabbar { display: none; }

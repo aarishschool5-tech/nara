@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.8.4';
+const APP_VERSION = '1.8.5';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -2962,10 +2962,20 @@ const Launch = {
 };
 if (Launch.el) {
   Launch.el.addEventListener('click', () => Launch.hide());
-  Launch.play();
-  let hiddenAt = 0;
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') hiddenAt = Date.now();
-    else if (hiddenAt && Date.now() - hiddenAt > 2000) Launch.play(); // a real return, not a flicker
-  });
+  Launch.play(); // once per cold start; coming back to an app that's still open doesn't replay it
 }
+
+/* Hide the tab bar while the keyboard is up, so only the text box shows above it. */
+(() => {
+  // iPhone app: no grey Previous/Next/Done toolbar above the keyboard
+  const kbd = capPlugin('Keyboard');
+  if (kbd) {
+    kbd.setAccessoryBarVisible({ isVisible: false }).catch(() => {});
+    kbd.addListener('keyboardWillShow', () => document.documentElement.classList.add('kb'));
+    kbd.addListener('keyboardWillHide', () => document.documentElement.classList.remove('kb'));
+  }
+  const typing = (el) => el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|file|range|color)$/i.test(el.type)) || el.isContentEditable);
+  let t;
+  document.addEventListener('focusin', (e) => { if (typing(e.target)) { clearTimeout(t); document.documentElement.classList.add('kb'); } });
+  document.addEventListener('focusout', () => { clearTimeout(t); t = setTimeout(() => { if (!typing(document.activeElement)) document.documentElement.classList.remove('kb'); }, 80); });
+})();
