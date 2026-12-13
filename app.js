@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.8.0';
+const APP_VERSION = '1.8.1';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -128,7 +128,16 @@ const privacyLine = (cls) => `<p class="privacy-line ${cls}">${SB.on
 /* ---------- Push reminders ---------- */
 const b64urlToBytes = (s) => { const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
 // In the iPhone app, reminders use Apple's push service through the Capacitor plugin.
-const PN = () => window.Capacitor?.Plugins?.PushNotifications;
+/* Native plugins (iPhone app only). The app build loads Capacitor's core script (capacitor.js), whose
+   registerPlugin() connects a name to the native code; plain Capacitor.Plugins is empty without it. */
+const capPlugin = (name) => {
+  const C = window.Capacitor;
+  if (!C || typeof C.isNativePlatform !== 'function' || !C.isNativePlatform()) return null;
+  if (C.Plugins && C.Plugins[name]) return C.Plugins[name];
+  if (typeof C.registerPlugin === 'function' && (C.PluginHeaders || []).some((h) => h.name === name)) return C.registerPlugin(name);
+  return null;
+};
+const PN = () => capPlugin('PushNotifications');
 const Push = {
   native() { return isNative() && !!PN(); },
   supported() { return this.native() || ('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window); },
@@ -2237,7 +2246,7 @@ function viewAsk() {
 const PLUS_CFG = CFG.PLUS || {};
 const devTools = () => CFG.DEV_TOOLS !== false;
 const isNative = () => !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
-const RC = () => window.Capacitor?.Plugins?.Purchases;
+const RC = () => capPlugin('Purchases');
 const ENTITLEMENT = 'plus';
 // Terms, Privacy and Support: relative on the web, the live site inside the iPhone app.
 const pageUrl = (page) => (isNative() && CFG.SITE_URL ? CFG.SITE_URL.replace(/\/?$/, '/') + page : page);
@@ -2293,7 +2302,7 @@ const Plus = {
         const r = await RC().purchasePackage({ aPackage: pkg });
         this.fromCustomerInfo(r?.customerInfo);
       } catch (e) {
-        if (e?.userCancelled || e?.code === '1' || e?.code === 1) return false;
+        if (e?.userCancelled || e?.data?.userCancelled || e?.code === '1' || e?.code === 1 || /cancel/i.test(e?.code || '')) return false;
         throw e;
       }
       this.changed(was);
