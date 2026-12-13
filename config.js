@@ -21,7 +21,7 @@ window.NARA_CONFIG = {
 
   // Demo mode and the "Unlock Plus on this device" switch in Settings.
   // MUST be false in the App Store build: Apple rejects apps that unlock paid features for free.
-  DEV_TOOLS: true,
+  DEV_TOOLS: false,
 
   // Shown on the Support, Privacy and Terms pages. Required before App Store submission.
   SUPPORT_EMAIL: 'naraskin.app@gmail.com',

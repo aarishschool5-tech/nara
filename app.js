@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.8.7';
+const APP_VERSION = '1.9.0';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -30,8 +30,8 @@ const LS = {
 const uid = () => LS.get('session');
 const U = { // per-user keys: nara:u:<id>:<key>
   get(k, d = null) { return LS.get(`u:${uid()}:${k}`, d); },
-  set(k, v) { LS.set(`u:${uid()}:${k}`, v); },
-  del(k) { LS.del(`u:${uid()}:${k}`); },
+  set(k, v) { LS.set(`u:${uid()}:${k}`, v); window.NaraSync?.touch(k); },
+  del(k) { LS.del(`u:${uid()}:${k}`); window.NaraSync?.touch(k); },
 };
 const accounts = () => LS.get('accounts', {});
 const me = () => accounts()[uid()] || null;
@@ -121,8 +121,8 @@ function ensureLocalProfile(user) {
   if (pending) LS.del(`pending:${email}`);
   LS.set('session', user.id);
 }
-const privacyLine = (cls) => `<p class="privacy-line ${cls}">${SB.on
-  ? 'Prototype: your account is secured with Supabase. Everything else stays on this device.'
+const privacyLine = (cls) => SB.on ? '' : `<p class="privacy-line ${cls}">${SB.on
+  ? ''
   : 'Prototype: your data stays on this device only.'}</p>`;
 
 /* ---------- Push reminders ---------- */
@@ -918,6 +918,7 @@ async function handleAuthRedirect() {
     const user = await SB.getUser(access_token);
     SB.saveSession({ access_token, refresh_token: params.get('refresh_token'), expires_at: Number(params.get('expires_at')) || 0, expires_in: Number(params.get('expires_in')) || 3600, user });
     ensureLocalProfile(user);
+    await Sync.pull(); Sync._started = user.id;
     if (params.get('type') === 'recovery') return go('#/reset', true);
     if (params.get('type') === 'signup') toast('Email confirmed. Welcome to Nara.');
     go(U.get('introSeen') ? '#/home' : '#/intro', true);
@@ -966,6 +967,8 @@ function viewLogin() {
         const s = await SB.signIn(email, f.password.value);
         SB.saveSession(s);
         ensureLocalProfile(s.user);
+        await Sync.pull();
+        Sync._started = s.user.id;
       } else {
         const acct = Object.values(accounts()).find((a) => a.email === email && a.hash);
         const ok = acct && (await hashPassword(f.password.value, acct.salt)) === acct.hash;
@@ -986,7 +989,7 @@ function viewPrivacy() {
     <div class="topbar"><a class="icon-btn" href="${back}" aria-label="Back" id="back">${ICON.back}</a><span class="label">Privacy Notice</span><span style="width:44px"></span></div>
     <article class="prose">
       <h1 class="h1">Terms &amp; Privacy Notice</h1>
-      <p class="lede mt2">Nara is a prototype. ${SB.on ? 'Your account lives with our sign-in provider; everything else you share stays on this device.' : 'Everything you share stays on this device.'}</p>
+      <p class="lede mt2">Nara is a prototype. ${SB.on ? 'Your account and Nara data are saved securely so you can log in on any device. Your skin conditions and photos stay on this device.' : 'Everything you share stays on this device.'}</p>
       <h2>What we collect</h2>
       <ul>
         ${SB.on ? `
@@ -994,15 +997,16 @@ function viewPrivacy() {
         <li><b>Reminders (only if you turn them on, stored with Supabase):</b> a push address for this device, your reminder times and your time zone. Reminder messages contain no personal or health information.</li>
         <li><b>Profile details on this device:</b> date of birth (only to confirm you are 13+) and optional skin goals.</li>` : `
         <li><b>Profile:</b> first name, email, a salted hash of your password (never the password itself), date of birth (only to confirm you are 13+), and optional skin goals.</li>`}
-        ${SB.on ? '<li><b>Ask Nara and routine analysis (only when you use them):</b> your question, or the product photos and list you add, together with your skin type, goals and routine, are sent securely to Anthropic (the maker of the Claude AI) to write the answer. They are not stored by Nara, and your skin conditions are never sent. Your chat history is kept on this device.</li>' : ''}
+        ${SB.on ? '<li><b>Ask Nara and routine analysis (only when you use them):</b> your question, or the product photos and list you add, together with your skin type, goals and routine, are sent securely to Anthropic (the maker of the Claude AI) to write the answer. They are not stored by Nara, and your skin conditions are never sent. Your chat history is saved with your Nara data.</li>' : ''}
         ${SB.on ? '<li><b>Nara Plus (only if you subscribe, stored with Supabase):</b> whether your subscription is active, your plan and its renewal date. Payments are handled by Apple on iPhone, or by RevenueCat and Stripe on the web. Nara never sees your card details.</li>' : ''}
         <li><b>Quiz answers</b> and the skin type result calculated from them.</li>
+        ${SB.on ? '<li><b>Your Nara data (stored with Supabase, so you can log in on any device):</b> skin goals, quiz answers and result, check-ins and streaks, the names of products you add, routine analyses, Ask Nara chats and settings. Only you can read it. Skin conditions and photos are not included.</li>' : ''}
         <li><b>Optional skin conditions</b>, only if you give separate consent. This is health information.</li>
         <li><b>Optional photos</b>: daily skin photos, and pictures of your own products if you add them, plus your routine check-ins and streaks.</li>
       </ul>
       <h2>Where it is stored</h2>
       ${SB.on
-        ? "<p>Your account and any reminder settings are stored with Supabase. Everything else (quiz answers, skin type, skin conditions, photos and check-ins) is stored only on this device, in your browser's local storage and IndexedDB, and is never uploaded. Nara has no analytics, no trackers and no third-party scripts.</p>"
+        ? "<p>Your account, your Nara data and any reminder settings are stored with Supabase, protected so that only you can read them. Skin conditions and photos are stored only on this device, in local storage and IndexedDB, and are never uploaded. Nara has no analytics, no trackers and no third-party scripts.</p>"
         : "<p>Only on this device, in your browser's local storage and IndexedDB. Nara has no server, no analytics, no trackers and no third-party scripts. Nothing is uploaded, ever.</p>"}
       <h2>Why</h2>
       <p>Solely to personalize your routine, products and progress view.</p>
@@ -1011,7 +1015,7 @@ function viewPrivacy() {
       <h2>How to delete it</h2>
       <ul>
         <li><b>Settings → Privacy → Withdraw consent and delete health info</b> removes your skin conditions only.</li>
-        <li><b>Settings → Privacy → Delete all my data</b> removes your profile, answers, check-ins and photos${SB.on ? ', deletes your account and reminder settings from Supabase' : ''}, then logs you out.</li>
+        <li><b>Settings → Privacy → Delete all my data</b> removes your profile, answers, check-ins and photos${SB.on ? ', deletes your account, your saved Nara data and reminder settings from Supabase' : ''}, then logs you out.</li>
         ${SB.on ? '<li><b>Settings → Reminders</b>: turning reminders off deletes this device\'s push address and reminder times from Supabase.</li>' : ''}
         <li>Individual photos can be deleted from the Progress tab.</li>
         <li>Clearing your browser's site data for Nara also removes everything.</li>
@@ -2698,6 +2702,7 @@ function viewSettings() {
       ? `Delete your Nara account and all Nara data on this device? This removes your account, answers, check-ins and photos, and cannot be undone.${Plus.status()?.active ? '\n\nYour Nara Plus subscription is billed separately: cancel it in your Apple ID settings (or from your receipt email) so you are not charged again.' : ''}`
       : 'Delete all Nara data on this device? This removes every account, answer, check-in and photo, and cannot be undone.')) return;
     if (remote) {
+      clearTimeout(Sync._timer);
       try { await Push.disable().catch(() => {}); await SB.deleteAccount(); }
       catch (e) { toast(e instanceof TypeError ? "You're offline. Connect and try again to delete your account." : `Could not delete your account: ${e.message}`); return; }
     }
@@ -2846,11 +2851,118 @@ function testReport(r) {
 
 async function logout() {
   if (SB.on && SB.session()) {
+    try { if (Sync.meta().dirty) await Sync.push(); } catch {}
     try { await Push.disable(); } catch {}
     await SB.signOut();
   }
   LS.del('session'); calMonth = null; go('#/', true);
 }
+
+/* ==========================================================================
+   Cross-device sync: everything a person builds in Nara (profile name and goals, quiz, results,
+   check-ins, streaks, product list, analyses, chat, settings) is saved to their own row in the
+   Supabase table `user_data` (Row Level Security: only they can read or write it), so logging in
+   on another device brings it back. Skin conditions and photos never leave the device.
+   ========================================================================== */
+const SYNC_LOCAL_ONLY = new Set(['conditions', 'q10', 'plus', 'plusStatus', 'plusCelebrated', 'pushSyncedOn', 'syncMeta']);
+const Sync = {
+  _timer: null, _pulling: null, _pushing: null, _lastPull: 0, _started: null,
+  on() { return SB.on && !!SB.session() && !!uid() && !!me(); },
+  meta() { return LS.get(`u:${uid()}:syncMeta`, { dirty: 0, remoteAt: null }); },
+  setMeta(m) { LS.set(`u:${uid()}:syncMeta`, m); },
+  keys() {
+    const prefix = `nara:u:${uid()}:`; const out = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(prefix) && !SYNC_LOCAL_ONLY.has(k.slice(prefix.length))) out.push(k.slice(prefix.length));
+    }
+    return out;
+  },
+  snapshot() {
+    const data = {};
+    for (const k of this.keys()) data[k] = U.get(k);
+    const p = me();
+    data._profile = { firstName: p?.firstName || null, goals: p?.goals || [] };
+    return data;
+  },
+  touch(key) {
+    if (SYNC_LOCAL_ONLY.has(key) || !this.on()) return;
+    const m = this.meta(); m.dirty = Date.now(); this.setMeta(m);
+    clearTimeout(this._timer); this._timer = setTimeout(() => this.push(), 1500);
+  },
+  async push() {
+    clearTimeout(this._timer);
+    if (!this.on()) return;
+    if (this._pushing) { await this._pushing; if (!this.meta().dirty) return; }
+    const started = Date.now();
+    this._pushing = (async () => {
+      try {
+        const rows = await SB.req('/rest/v1/user_data', {
+          token: await SB.token(), query: '?on_conflict=user_id',
+          headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+          body: { user_id: SB.session().user.id, data: this.snapshot() },
+        });
+        const m = this.meta();
+        if (m.dirty <= started) m.dirty = 0;
+        if (rows && rows[0]) m.remoteAt = rows[0].updated_at;
+        this.setMeta(m);
+      } catch (e) { console.warn('Sync: save failed, will retry', e); }
+      finally { this._pushing = null; }
+    })();
+    return this._pushing;
+  },
+  // Put a downloaded copy on this device. With merge (this device has unsaved changes, or has never
+  // synced), this device's own values win, check-ins and streak freezes are combined.
+  apply(data, merge) {
+    let changed = false;
+    const remote = data || {};
+    for (const [k, v] of Object.entries(remote)) {
+      if (k === '_profile') {
+        const all = accounts(); const a = all[uid()];
+        if (a && v) {
+          const name = merge && a.firstName && a.firstName !== 'there' ? a.firstName : (v.firstName || a.firstName);
+          const goals = merge && a.goals?.length ? a.goals : (v.goals || a.goals || []);
+          if (name !== a.firstName || JSON.stringify(goals) !== JSON.stringify(a.goals)) { a.firstName = name; a.goals = goals; LS.set('accounts', all); changed = true; }
+        }
+        continue;
+      }
+      if (SYNC_LOCAL_ONLY.has(k)) continue;
+      const cur = U.get(k);
+      let next = v;
+      if (merge && cur != null) {
+        if (k === 'checks') { next = { ...v }; for (const [d, ids] of Object.entries(cur)) next[d] = [...new Set([...(v[d] || []), ...ids])]; }
+        else if (k === 'frozen') next = [...new Set([...(v || []), ...cur])];
+        else if (typeof cur === 'number' && typeof v === 'number') next = Math.max(cur, v);
+        else next = cur;
+      }
+      if (JSON.stringify(next) !== JSON.stringify(cur)) { LS.set(`u:${uid()}:${k}`, next); changed = true; }
+    }
+    if (!merge) for (const k of this.keys()) if (!(k in remote)) { LS.del(`u:${uid()}:${k}`); changed = true; }
+    if (merge) { const m = this.meta(); m.dirty = m.dirty || Date.now(); this.setMeta(m); }
+    return changed;
+  },
+  async pull() {
+    if (!this.on()) return false;
+    if (this._pulling) return this._pulling;
+    this._pulling = (async () => {
+      try {
+        if (this._pushing) await this._pushing;
+        const rows = await SB.req('/rest/v1/user_data', { method: 'GET', token: await SB.token(), query: '?select=data,updated_at' });
+        const row = rows && rows[0];
+        const m = this.meta();
+        if (!row) { if (this.keys().length) { m.dirty = m.dirty || Date.now(); this.setMeta(m); await this.push(); } return false; }
+        if (m.remoteAt && new Date(row.updated_at) <= new Date(m.remoteAt)) { if (m.dirty) await this.push(); return false; }
+        const changed = this.apply(row.data, !!m.dirty || (!m.remoteAt && this.keys().length > 0));
+        const m2 = this.meta(); m2.remoteAt = row.updated_at; this.setMeta(m2);
+        if (m2.dirty) await this.push();
+        return changed;
+      } catch (e) { console.warn('Sync: download failed', e); return false; }
+      finally { this._pulling = null; this._lastPull = Date.now(); }
+    })();
+    return this._pulling;
+  },
+};
+window.NaraSync = Sync;
 
 /* ==========================================================================
    Router
@@ -2868,6 +2980,10 @@ function route() {
   if (uid() && !isLoggedIn()) LS.del('session');
   const logged = isLoggedIn();
   if (logged) migrateQuiz();
+  if (logged && SB.on && Sync._started !== uid()) {
+    Sync._started = uid();
+    Sync.pull().then((changed) => { if (changed && token === routeToken) route(); });
+  }
   applyTheme();
 
   if (!logged && !PUBLIC.has(path)) return go('#/', true);
@@ -2909,7 +3025,14 @@ window.addEventListener('DOMContentLoaded', () => { if (isLoggedIn()) Plus.refre
 // iPhone app: learn whether notifications are allowed before Settings or Routine draws the reminder switch.
 window.addEventListener('DOMContentLoaded', () => { if (Push.native()) Push.checkPerm(); });
 document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden' && isLoggedIn() && Sync.meta().dirty) Sync.push();
   if (document.visibilityState !== 'visible' || !isLoggedIn()) return;
+  if (SB.on && Date.now() - Sync._lastPull > 60e3) {
+    Sync.pull().then((changed) => {
+      const path = location.hash.replace(/^#/, '').split('?')[0];
+      if (changed && /^\/(home|routine|progress|profile|learn)?$/.test(path) && !document.activeElement?.matches?.('input, textarea')) route();
+    });
+  }
   const card = Plus._awaitingCard; Plus._awaitingCard = false;
   Plus.refresh({ force: card }).then((on) => { if (card && on && location.hash.startsWith('#/plus')) go('#/plus/welcome'); });
 });
