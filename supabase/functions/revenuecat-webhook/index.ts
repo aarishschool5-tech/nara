@@ -11,7 +11,7 @@
 // Deploy with "Verify JWT" OFF: RevenueCat authenticates with REVENUECAT_WEBHOOK_AUTH instead.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-const ENTITLEMENT = 'plus';
+const ENTITLEMENTS = ['plus', 'nara_pro']; // RevenueCat entitlement IDs that mean Nara Plus
 const AUTH = Deno.env.get('REVENUECAT_WEBHOOK_AUTH') ?? '';
 const RC_KEY = Deno.env.get('REVENUECAT_SECRET_KEY') ?? '';
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
@@ -25,7 +25,8 @@ async function sync(appUserId: string) {
   });
   if (!res.ok) throw new Error(`RevenueCat API ${res.status}: ${await res.text()}`);
   const { subscriber } = await res.json();
-  const ent = subscriber?.entitlements?.[ENTITLEMENT];
+  const ents = subscriber?.entitlements ?? {};
+  const ent = ENTITLEMENTS.map((k) => ents[k]).find(Boolean);
   const product = ent?.product_identifier ?? null;
   const sub = product ? subscriber?.subscriptions?.[product] : null;
   const expires = ent?.expires_date ?? null;

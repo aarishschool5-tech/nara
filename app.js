@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.8.3';
+const APP_VERSION = '1.8.4';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -2247,7 +2247,7 @@ const PLUS_CFG = CFG.PLUS || {};
 const devTools = () => CFG.DEV_TOOLS !== false;
 const isNative = () => !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
 const RC = () => capPlugin('Purchases');
-const ENTITLEMENT = 'plus';
+const ENTITLEMENTS = ['plus', 'nara_pro']; // RevenueCat entitlement IDs that mean Nara Plus
 // Terms, Privacy and Support: relative on the web, the live site inside the iPhone app.
 const pageUrl = (page) => (isNative() && CFG.SITE_URL ? CFG.SITE_URL.replace(/\/?$/, '/') + page : page);
 
@@ -2278,7 +2278,8 @@ const Plus = {
     this._configured = true;
   },
   fromCustomerInfo(info) {
-    const e = info?.entitlements?.active?.[ENTITLEMENT];
+    const act = info?.entitlements?.active || {};
+    const e = ENTITLEMENTS.map((k) => act[k]).find(Boolean);
     if (!e) return;
     U.set('plusStatus', { active: true, product: e.productIdentifier, store: 'app_store', expires_at: e.expirationDate || null, will_renew: e.willRenew, management_url: info.managementURL || null });
   },
