@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.8.2';
+const APP_VERSION = '1.8.3';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -225,7 +225,7 @@ const Push = {
     }
     await sub.unsubscribe();
   },
-  async test(delay = 15) { return SB.req('/functions/v1/send-reminders', { token: await SB.token(), body: { test: true, delay } }); },
+  async test(delay = 15) { return SB.req('/functions/v1/send-reminders', { token: await SB.token(), body: { test: true, delay, wait: true } }); },
   /* Once a day: refresh the time zone and re-create the subscription if the browser dropped it. */
   async sync() {
     const p = this.prefs();
@@ -2747,9 +2747,15 @@ function bindReminders() {
   const testBtn = $('#remTest');
   if (testBtn) testBtn.addEventListener('click', async () => {
     const reset = () => { testBtn.disabled = false; testBtn.textContent = 'Send a test reminder'; };
-    testBtn.disabled = true; testBtn.textContent = 'Scheduling…';
+    testBtn.disabled = true;
+    toast('Test on its way in 15 seconds. Lock your phone or switch apps now.');
+    let left = 15, tick = null;
+    const countdown = () => { testBtn.textContent = left > 0 ? `Arriving in ${left}s…` : 'Sending…'; left -= 1; };
+    countdown(); tick = setInterval(countdown, 1000);
     try {
       const r = await Push.test(15);
+      clearInterval(tick);
+      if (r && Array.isArray(r.results)) { toast(testReport(r)); return reset(); }
       if (!r || r.test !== true) { toast('Your send-reminders function is out of date. Paste in the latest index.ts and deploy.'); return reset(); }
       if (!r.devices) { toast('No devices with reminders on. Turn reminders off and on again, then retry.'); return reset(); }
       if (!r.scheduled) { // older function: sent straight away
@@ -2765,6 +2771,8 @@ function bindReminders() {
         clearInterval(tick); reset();
       }, 1000);
     } catch (e) {
+      clearInterval(tick);
+      if (e instanceof TypeError && left <= 0) return reset(); // the app was in the background while waiting
       toast(e instanceof TypeError ? "Couldn't reach send-reminders. Paste in the latest index.ts, deploy it, keep Verify JWT off, then check its Logs."
         : e.status === 401 ? 'The function refused the test. Log out and back in, then retry. If it repeats, turn Verify JWT off for send-reminders.'
         : e.status === 404 ? 'No send-reminders function found. Deploy it first.'
@@ -2780,6 +2788,22 @@ function bindReminders() {
       catch (e) { toast(e instanceof TypeError ? "Couldn't reach the server. Try again when you're online." : e.message); }
     }, 400);
   });
+}
+
+/* Turn the test result into one plain sentence that says what to fix. */
+function testReport(r) {
+  const res = r.results || [];
+  if (!res.length) return Push.native() ? "This iPhone isn't signed up for reminders. Turn Routine reminders off and on again, and tap Allow." : 'No devices with reminders on. Turn reminders off and on again, then retry.';
+  const ios = res.filter((x) => x.platform === 'ios'), bad = res.filter((x) => !x.ok);
+  if (Push.native() && !ios.length) return "This iPhone isn't signed up yet (only a browser is). Turn Routine reminders off and on again here, and tap Allow.";
+  if (!bad.length) return `Sent to ${res.length} device${res.length > 1 ? 's' : ''}. If nothing arrived, check iPhone Settings → Notifications → Nara, and that Focus is off.`;
+  const why = bad.map((b) => b.reason || '').join(' ');
+  if (/InvalidProviderToken|ExpiredProviderToken|MissingProviderToken|403/.test(why)) return 'Apple rejected the push key. In Supabase, check APNS_KEY_ID, APNS_TEAM_ID and APNS_PRIVATE_KEY (the whole .p8, including the BEGIN and END lines).';
+  if (/DeviceTokenNotForTopic|TopicDisallowed|BadTopic/.test(why)) return 'Apple says the app ID is wrong. Set APNS_BUNDLE_ID to com.aarishsharma.nara in Supabase.';
+  if (/BadDeviceToken|Unregistered|410/.test(why)) return 'Apple no longer accepts this device. Turn Routine reminders off and on again, then retry.';
+  if (/importKey|pkcs8|DataError|atob|base64/i.test(why)) return 'The APNS_PRIVATE_KEY secret is not a valid .p8 key. Paste the whole file contents again.';
+  if (/VAPID/.test(why)) return `Website push problem: ${why}`;
+  return `Sent ${r.sent}, failed ${r.failed}: ${why.slice(0, 140)}`;
 }
 
 async function logout() {

@@ -119,8 +119,12 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: CORS });
 
 async function sendTest(req: Request) {
-  let delay = 0;
-  try { delay = Math.max(0, Math.min(30, Math.round(Number((await req.json())?.delay) || 0))); } catch { /* no body */ }
+  let delay = 0, wait = false;
+  try {
+    const b = await req.json();
+    delay = Math.max(0, Math.min(30, Math.round(Number(b?.delay) || 0)));
+    wait = b?.wait === true; // the app waits for the result, so it can say what went wrong
+  } catch { /* no body */ }
   const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
   const { data } = token ? await db.auth.getUser(token) : { data: { user: null } };
   const user = data?.user;
@@ -133,19 +137,23 @@ async function sendTest(req: Request) {
   const deliver = async () => {
     if (delay) await sleep(delay * 1000);
     let sent = 0, failed = 0;
+    const results: { platform: string; ok: boolean; status?: number; reason?: string }[] = [];
     for (const s of subs ?? []) {
-      try { await send(s, TEST_MESSAGE); sent++; }
+      const platform = isApple(s) ? 'ios' : 'web';
+      try { await send(s, TEST_MESSAGE); sent++; results.push({ platform, ok: true }); }
       catch (e) {
         if (gone(e)) await db.from('push_subscriptions').delete().eq('id', s.id);
         failed++;
-        console.error('test push failed', (e as { statusCode?: number }).statusCode, (e as Error).message);
+        const status = (e as { statusCode?: number }).statusCode ?? 0, reason = (e as Error).message;
+        results.push({ platform, ok: false, status, reason });
+        console.error(`test push failed (${platform})`, status, reason);
       }
     }
-    console.log(`test push: ${sent} sent, ${failed} failed, after ${delay}s`);
-    return { sent, failed };
+    console.log(`test push: ${sent} sent, ${failed} failed, after ${delay}s`, JSON.stringify(results));
+    return { sent, failed, results };
   };
 
-  if (!delay || !subs?.length) return json({ test: true, devices: subs?.length ?? 0, ...(await deliver()) });
+  if (wait || !delay || !subs?.length) return json({ test: true, devices: subs?.length ?? 0, ...(await deliver()) });
   // Answer now and keep the function alive in the background until the delayed send is done.
   // deno-lint-ignore no-explicit-any
   const rt = (globalThis as any).EdgeRuntime;
