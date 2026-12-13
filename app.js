@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.8.1';
+const APP_VERSION = '1.8.2';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -2251,6 +2251,17 @@ const ENTITLEMENT = 'plus';
 // Terms, Privacy and Support: relative on the web, the live site inside the iPhone app.
 const pageUrl = (page) => (isNative() && CFG.SITE_URL ? CFG.SITE_URL.replace(/\/?$/, '/') + page : page);
 
+
+/* Store errors can be long developer messages; show people a short one and log the detail. */
+function storeError(e, fallback) {
+  console.warn('Store error:', e);
+  const msg = String(e?.message || '');
+  if (/configuration|offerings|no app store products|not (?:been )?configured|invalid.*(?:key|credentials)/i.test(msg)) return "Nara Plus isn't available to buy yet. Please try again later.";
+  if (/network|offline|internet/i.test(msg)) return "You're offline. Connect and try again.";
+  if (/not allowed|payment.*not allowed|parental/i.test(msg)) return 'Purchases are turned off on this device (Screen Time settings).';
+  return msg && msg.length <= 120 ? msg : fallback;
+}
+
 const Plus = {
   _configured: false,
   _lastRefresh: 0,
@@ -2488,14 +2499,14 @@ function viewPlus(sub) {
     const plan = $('input[name=plan]:checked').value;
     buy.disabled = true; buy.textContent = 'One moment…';
     try { await Plus.purchase(plan); }
-    catch (e) { toast(e instanceof TypeError ? "You're offline. Connect and try again." : (e.message || 'The purchase did not go through.')); }
+    catch (e) { toast(e instanceof TypeError ? "You're offline. Connect and try again." : storeError(e, 'The purchase did not go through.')); }
     buy.disabled = false; buy.textContent = 'Continue';
   });
   const r = $('#restore');
   if (r) r.addEventListener('click', async () => {
     r.disabled = true; r.textContent = 'Checking…';
     try { toast((await Plus.restore()) ? 'Nara Plus restored.' : 'No active Nara Plus subscription found for this account.'); }
-    catch (e) { toast(e instanceof TypeError ? "You're offline. Connect and try again." : e.message); }
+    catch (e) { toast(e instanceof TypeError ? "You're offline. Connect and try again." : storeError(e, "Couldn't restore purchases right now.")); }
     r.disabled = false; r.textContent = 'Restore purchases';
   });
 }
