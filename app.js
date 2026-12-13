@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.8.6';
+const APP_VERSION = '1.8.7';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -2335,9 +2335,22 @@ const Plus = {
       return true;
     }
     // Web: RevenueCat's hosted checkout, tied to this account. It returns to #/plus/welcome.
-    const base = PLUS_CFG.WEB_PURCHASE_LINK.replace(/\/+$/, '');
-    location.href = `${base}/${encodeURIComponent(SB.session().user.id)}`;
+    return this.webCheckout();
+  },
+  /* Card checkout on the web (Stripe, through RevenueCat Web Billing), tied to this Nara account. */
+  webCheckout() {
+    const url = `${PLUS_CFG.WEB_PURCHASE_LINK.replace(/\/+$/, '')}/${encodeURIComponent(SB.session().user.id)}`;
+    if (isNative()) { this._awaitingCard = true; window.open(url, '_blank'); } // opens in Safari
+    else location.href = url;
     return true;
+  },
+  /* iPhone app: offer card checkout too, only where Apple allows a link to it (the US App Store). */
+  async cardOption() {
+    if (!isNative() || !PLUS_CFG.WEB_PURCHASE_LINK || !SB.on || !SB.session() || !RC()) return false;
+    try {
+      if (this._store === undefined) { await this.nativeSetup(); this._store = (await RC().getStorefront())?.countryCode || ''; }
+      return /^(USA|US)$/i.test(this._store);
+    } catch { return false; }
   },
   async restore() {
     const was = this.active();
@@ -2504,6 +2517,7 @@ function viewPlus(sub) {
         <span class="plan-price">${monthly} a month</span></span></label>
     </fieldset>
     <button class="btn primary block mt3" id="buy" ${buyable ? '' : 'disabled'}>${buyable ? 'Continue' : 'Coming soon'}</button>
+    <div id="cardOpt"></div>
     ${SB.on && SB.session() ? '<button class="btn block mt2" id="restore">Restore purchases</button>' : ''}
     ${buyable ? '' : '<p class="fine">Plus isn\'t on sale yet.</p>'}
     ${legal}`, { tabbar: 'ask' });
@@ -2514,7 +2528,16 @@ function viewPlus(sub) {
     buy.disabled = true; buy.textContent = 'One moment…';
     try { await Plus.purchase(plan); }
     catch (e) { toast(e instanceof TypeError ? "You're offline. Connect and try again." : storeError(e, 'The purchase did not go through.')); }
-    buy.disabled = false; buy.textContent = 'Continue';
+    buy.disabled = false; buy.textContent = $('#buyCard') ? 'Continue with Apple' : 'Continue';
+  });
+  if (buyable) Plus.cardOption().then((ok) => {
+    const box = $('#cardOpt');
+    if (!ok || !box) return;
+    buy.textContent = 'Continue with Apple';
+    box.innerHTML = `<button class="btn primary block mt2" id="buyCard">Pay with card</button>
+      <p class="fine">Card, Apple Pay or Google Pay through our secure checkout (Stripe). Opens in Safari; come back to Nara when you're done.</p>`;
+    $('#buyCard').addEventListener('click', () => Plus.webCheckout());
+    const lg = $('p.legal'); if (lg) lg.innerHTML = lg.innerHTML.replace('Payment is charged to your Apple ID', 'With Apple, payment is charged to your Apple ID');
   });
   const r = $('#restore');
   if (r) r.addEventListener('click', async () => {
@@ -2885,7 +2908,11 @@ window.addEventListener('hashchange', route);
 window.addEventListener('DOMContentLoaded', () => { if (isLoggedIn()) Plus.refresh({ force: true }); });
 // iPhone app: learn whether notifications are allowed before Settings or Routine draws the reminder switch.
 window.addEventListener('DOMContentLoaded', () => { if (Push.native()) Push.checkPerm(); });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && isLoggedIn()) Plus.refresh(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !isLoggedIn()) return;
+  const card = Plus._awaitingCard; Plus._awaitingCard = false;
+  Plus.refresh({ force: card }).then((on) => { if (card && on && location.hash.startsWith('#/plus')) go('#/plus/welcome'); });
+});
 window.addEventListener('DOMContentLoaded', route);
 // Re-render the home screen when returning to it on a new day (streak / date roll-over).
 let lastDay = todayKey();
