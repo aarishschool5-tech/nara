@@ -35,4 +35,6 @@ workflows:
     publishing:
       app_store_connect:
         auth: integration
-        submit_to_testflight: true
+        # Upload only. Internal testers (you) get the build in TestFlight without Apple's beta review;
+        # submitting for external beta review needs TestFlight "Test Information" filled in first.
+        submit_to_testflight: false
