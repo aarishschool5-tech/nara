@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.8.5';
+const APP_VERSION = '1.8.6';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -1818,6 +1818,19 @@ function aiProfile() {
     products: getMyProducts().map((x) => `${x.name} (${(x.slot || '').toUpperCase()})`),
     habits: habitNotes().map((h) => h[0]),
     consistency: { days: 30, done: days.filter((k) => isDayDone(checks[k])).length, streak: streakInfo().current },
+    analysis: lastAnalysisBrief(),
+  };
+}
+/* The latest AI routine analysis, trimmed to what Ask Nara needs to refer back to it. */
+function lastAnalysisBrief() {
+  const a = U.get('analysisAI');
+  if (!a || !a.headline) return null;
+  return {
+    date: a.date || null, headline: a.headline, summary: a.summary, fit: a.fit,
+    products: (a.products || []).slice(0, 12).map((x) => ({ name: x.name, when: x.when, verdict: x.verdict, note: x.note })),
+    conflicts: (a.conflicts || []).slice(0, 6).map((c) => `${c.between}: ${c.issue} Fix: ${c.fix}`),
+    gaps: (a.gaps || []).slice(0, 6).map((g) => `${g.step} (${g.why})`),
+    next_moves: (a.next_moves || []).slice(0, 3).map((m) => `${m.title}: ${m.detail}`),
   };
 }
 const blobToB64 = (blob) => new Promise((resolve, reject) => {

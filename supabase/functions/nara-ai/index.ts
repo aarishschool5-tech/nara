@@ -72,7 +72,26 @@ function profileText(p: Record<string, unknown> = {}) {
     `Products they've added in the app: ${list(p.products).join('; ') || 'none'}`,
     `Habits from the quiz: ${list(p.habits).join('; ') || 'none noted'}`,
     `Check-ins: core routine done on ${Number(c.done) || 0} of the last ${Number(c.days) || 0} days; current streak ${Number(c.streak) || 0} days.`,
-  ].join('\n');
+    analysisText(p.analysis),
+  ].filter(Boolean).join('\n');
+}
+
+/* Their latest routine analysis from Nara (if any), so chat can refer back to it. */
+function analysisText(v: unknown) {
+  if (!v || typeof v !== 'object') return '';
+  const a = v as Record<string, unknown>;
+  const arr = (x: unknown, n: number, max: number) => (Array.isArray(x) ? x.slice(0, n).map((y) => str(y, max)) : []);
+  const prods = Array.isArray(a.products) ? (a.products as Record<string, unknown>[]).slice(0, 12)
+    .map((p) => `- ${str(p?.name, 80)} [${str(p?.when, 10)}] verdict: ${str(p?.verdict, 10)}. ${str(p?.note, 240)}`) : [];
+  return [
+    `\nTheir latest Nara routine analysis${a.date ? ` (${str(a.date, 10)})` : ''}: ${str(a.headline, 120)} (overall fit: ${str(a.fit, 10)})`,
+    str(a.summary, 500),
+    prods.length ? `Products reviewed:\n${prods.join('\n')}` : '',
+    arr(a.conflicts, 6, 240).length ? `Conflicts flagged: ${arr(a.conflicts, 6, 240).join('; ')}` : '',
+    arr(a.gaps, 6, 200).length ? `Gaps flagged: ${arr(a.gaps, 6, 200).join('; ')}` : '',
+    arr(a.next_moves, 3, 240).length ? `Next moves suggested: ${arr(a.next_moves, 3, 240).join('; ')}` : '',
+    'Refer to this analysis when relevant (e.g. "your analysis suggested..."). If they say they have changed products since, trust what they say now.',
+  ].filter(Boolean).join('\n');
 }
 
 const VOICE = `You are Nara, the skin care guide inside the Nara app. Nara's voice is calm, precise and honest, like a knowledgeable friend who works in skincare: warm, never gushing, never shaming.
