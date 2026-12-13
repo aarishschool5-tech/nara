@@ -2798,6 +2798,7 @@ function testReport(r) {
   if (Push.native() && !ios.length) return "This iPhone isn't signed up yet (only a browser is). Turn Routine reminders off and on again here, and tap Allow.";
   if (!bad.length) return `Sent to ${res.length} device${res.length > 1 ? 's' : ''}. If nothing arrived, check iPhone Settings → Notifications → Nara, and that Focus is off.`;
   const why = bad.map((b) => b.reason || '').join(' ');
+  if (/BadEnvironmentKeyInToken/.test(why)) return "Apple's push key is limited to the wrong environment. Create a new APNs key set to Sandbox & Production, then update APNS_KEY_ID and APNS_PRIVATE_KEY in Supabase.";
   if (/InvalidProviderToken|ExpiredProviderToken|MissingProviderToken|403/.test(why)) return 'Apple rejected the push key. In Supabase, check APNS_KEY_ID, APNS_TEAM_ID and APNS_PRIVATE_KEY (the whole .p8, including the BEGIN and END lines).';
   if (/DeviceTokenNotForTopic|TopicDisallowed|BadTopic/.test(why)) return 'Apple says the app ID is wrong. Set APNS_BUNDLE_ID to com.aarishsharma.nara in Supabase.';
   if (/BadDeviceToken|Unregistered|410/.test(why)) return 'Apple no longer accepts this device. Turn Routine reminders off and on again, then retry.';
