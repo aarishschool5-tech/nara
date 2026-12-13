@@ -3,7 +3,7 @@
 import { cpSync, rmSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 const FILES = ['index.html', 'styles.css', 'app.js', 'products.js', 'learn.js', 'config.js', 'legal.js',
-  'privacy.html', 'terms.html', 'support.html', 'manifest.webmanifest'];
+  'privacy.html', 'terms.html', 'support.html', 'about.html', 'manifest.webmanifest'];
 const DIRS = ['fonts', 'icons'];
 
 rmSync('www', { recursive: true, force: true });

@@ -18,6 +18,7 @@ const SHELL = [
   './privacy.html',
   './terms.html',
   './support.html',
+  './about.html',
   './manifest.webmanifest',
   './fonts/cormorant.woff2',
   './fonts/cormorant-italic.woff2',
