@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.9.0';
+const APP_VERSION = '1.9.1';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -1180,7 +1180,7 @@ function viewConditions() {
   opts.addEventListener('change', sync); other.addEventListener('input', sync); sync();
 
   const toResults = () => {
-    if (finalizeQuiz()) fadeThen(() => go('#/results'));
+    if (finalizeQuiz()) fadeThen(() => go('#/results', true));
     else { toast('A few questions are still open. Finish them for your results.'); go(`#/quiz/${firstUnanswered()}`); }
   };
   saveBtn.addEventListener('click', () => {
@@ -1195,7 +1195,7 @@ function viewConditions() {
 }
 
 /* ---- Results ---- */
-function viewResults() {
+function viewResults({ review = false } = {}) {
   let r = getResults();
   if (!r && quizComplete()) { finalizeQuiz(); r = getResults(); }
   if (!r) return go(`#/quiz/${firstUnanswered()}`, true);
@@ -1210,7 +1210,7 @@ function viewResults() {
   const notes = conditionNotes(p);
   const habits = habitNotes();
   render(`
-    <div class="topbar"><a class="icon-btn" href="#/quiz/${TOTAL_Q}" aria-label="Back to the quiz">${ICON.back}</a><span class="wordmark sm" aria-hidden="true">NARA</span><span style="width:44px"></span></div>
+    <div class="topbar"><a class="icon-btn" href="${review ? '#/profile' : '#/home'}" id="resBack" aria-label="Back">${ICON.back}</a><span class="wordmark sm" aria-hidden="true">NARA</span><span style="width:44px"></span></div>
     <section class="reveal">
       <p class="label">Your skin type</p>
       <h1 class="result-type mt2">${esc(r.label)}</h1>
@@ -1249,6 +1249,8 @@ function viewResults() {
       <a class="btn primary block" href="#/home" id="toDash">Go to my dashboard</a>
     </div>`);
   bindToDashboard();
+  if (review) $('#resBack').addEventListener('click', (e) => { e.preventDefault(); history.length > 1 ? history.back() : go('#/profile'); });
+  else $('#resBack').addEventListener('click', (e) => { if (nudgeMode()) { e.preventDefault(); go('#/nudge'); } });
 }
 
 function bindToDashboard() {
@@ -1767,7 +1769,7 @@ function viewProfile() {
     </section>
     <section class="panel">
       <ul class="list">
-        ${p.personalized ? `<li><a href="#/results">Your skin results <span class="chev">→</span></a></li>` : `<li><a href="#/quiz/${firstUnanswered()}">Finish the skin quiz <span class="chev">→</span></a></li>`}
+        ${p.personalized ? `<li><a href="#/results/view">Your skin results <span class="chev">→</span></a></li>` : `<li><a href="#/quiz/${firstUnanswered()}">Finish the skin quiz <span class="chev">→</span></a></li>`}
         <li><button id="retake">Retake the quiz <span class="chev">→</span></button></li>
         <li><a href="#/plus">Nara Plus <span class="chev">→</span></a></li>
         <li><a href="#/settings">Settings &amp; privacy <span class="chev">→</span></a></li>
@@ -1789,10 +1791,40 @@ function viewProfile() {
    The free plan gets one routine analysis. The app never says so up front.
    ========================================================================== */
 const FREE_ANALYSES = 1;
+/* Every analysis is kept (newest first, up to 12) so people can look back at past ones. */
+const ANALYSIS_KEEP = 12;
+function analysisHistory() {
+  const h = U.get('analysisHistory');
+  if (Array.isArray(h)) return h;
+  // Analyses saved before history existed
+  const old = [];
+  const a = U.get('analysisAI'), b = U.get('analysis');
+  if (a) old.push({ id: 1, ai: true, r: a });
+  if (b) old.push({ id: 2, ai: false, r: b });
+  old.sort((x, y) => String(y.r.date).localeCompare(String(x.r.date)));
+  return old;
+}
+function saveAnalysis(r, ai) {
+  const h = analysisHistory();
+  h.unshift({ id: Date.now(), ai, r });
+  U.set('analysisHistory', h.slice(0, ANALYSIS_KEEP));
+  U.set(ai ? 'analysisAI' : 'analysis', r);
+}
+function pastAnalysesList(limit) {
+  const h = analysisHistory();
+  if (!h.length) return '';
+  const rows = h.slice(0, limit || h.length).map((x) => `
+    <li><a href="#/analysis/past/${x.id}"><span class="grow"><span class="block">${esc(fmtDate(x.r.date, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }))}</span>${x.r.headline ? `<span class="small muted">${esc(String(x.r.headline).slice(0, 90))}</span>` : ''}</span><span class="chev" aria-hidden="true">→</span></a></li>`).join('');
+  return `
+    <section class="panel">
+      <div class="panel-head"><h2>Past analyses</h2>${limit && h.length > limit ? '<a class="small" href="#/analysis/past">See all</a>' : ''}</div>
+      <ul class="list past-list">${rows}</ul>
+    </section>`;
+}
 const canAnalyze = () => isPlus() || U.get('analysisUses', 0) < FREE_ANALYSES;
 
 function analysisCard() {
-  const last = U.get('analysisAI') || U.get('analysis');
+  const last = analysisHistory()[0]?.r;
   return `
     <a class="panel dark feature" href="#/analysis">
       <span class="feature-icon">${ICON.spark}</span>
@@ -2010,7 +2042,7 @@ function aiReport(r) {
 
 let analysisDraft = { text: null, photos: [] }; // photos: [{ blob, url }]
 
-async function viewAnalysis(token, { last = false } = {}) {
+async function viewAnalysis(token, { last = false, past = null } = {}) {
   const head = `<div class="topbar"><a class="icon-btn" href="#/ask" id="back" aria-label="Back">${ICON.back}</a><span class="label">Routine analysis</span><span style="width:44px"></span></div>`;
   const bindBack = () => $('#back').addEventListener('click', (e) => { e.preventDefault(); history.length > 1 ? history.back() : go('#/ask'); });
   const savedAI = U.get('analysisAI');
@@ -2022,6 +2054,17 @@ async function viewAnalysis(token, { last = false } = {}) {
   };
 
   if (last && (savedAI || saved)) return showReport('Your last analysis', savedAI || saved, !!savedAI);
+  if (past === 'all') {
+    render(`${head}<header class="page-head"><h1 class="h1">Past analyses</h1><p class="sub">Your routine over time</p></header>
+      ${pastAnalysesList() || '<section class="panel"><p class="muted">No analyses yet.</p></section>'}`, { tabbar: 'ask' });
+    return bindBack();
+  }
+  if (past) {
+    const x = analysisHistory().find((y) => String(y.id) === String(past));
+    if (!x) return go('#/analysis/past', true);
+    render(`${head}<header class="page-head"><h1 class="h1">Your routine, analyzed</h1><p class="sub">${fmtDate(x.r.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p></header>${x.ai ? aiReport(x.r) : analysisReport(x.r)}`, { tabbar: 'ask' });
+    return bindBack();
+  }
 
   if (!canAnalyze()) {
     render(`${head}
@@ -2030,8 +2073,8 @@ async function viewAnalysis(token, { last = false } = {}) {
         <h1 class="h2">You're out of routine analyses</h1>
         <p class="muted mt2">Your routine keeps changing, and your analysis should too. Nara Plus gives you unlimited analyses, plus Ask Nara, your personal skin guide.</p>
         <a class="btn primary block mt3" href="#/plus">See Nara Plus</a>
-        ${savedAI || saved ? `<a class="btn block mt2" href="#/analysis/last">View your last analysis</a>` : ''}
-      </section>`, { tabbar: 'ask' });
+      </section>
+      ${pastAnalysesList(3)}`, { tabbar: 'ask' });
     return bindBack();
   }
 
@@ -2060,7 +2103,8 @@ async function viewAnalysis(token, { last = false } = {}) {
         <p class="small muted mt1">Brand and product names help. Add how often you use anything that isn't daily.</p>
       </section>
       <button class="btn primary block mt3" id="run">Analyze my routine</button>
-      <p class="fine mt2">Your photos and list are sent securely to Nara's AI to write your analysis and aren't stored. Skin conditions you've shared in Nara are never sent.</p>`, { tabbar: 'ask' });
+      <p class="fine mt2">Your photos and list are sent securely to Nara's AI to write your analysis and aren't stored. Skin conditions you've shared in Nara are never sent.</p>
+      ${pastAnalysesList(3)}`, { tabbar: 'ask' });
     bindBack();
     $('#anaText').addEventListener('input', (e) => { analysisDraft.text = e.target.value; });
     $$('.ana-x').forEach((b) => b.addEventListener('click', () => { analysisDraft.photos.splice(Number(b.dataset.i), 1); draw(); }));
@@ -2104,7 +2148,7 @@ async function viewAnalysis(token, { last = false } = {}) {
     }
     clearInterval(tick);
     const report = { ...res.report, date: todayKey(), type: p.personalized ? p.label : null };
-    U.set('analysisAI', report);
+    saveAnalysis(report, true);
     if (!isPlus() && !res.plus) U.set('analysisUses', U.get('analysisUses', 0) + 1);
     analysisDraft = { text: null, photos: [] };
     if (token !== routeToken) { toast('Your routine analysis is ready.'); return; }
@@ -2135,7 +2179,7 @@ async function localAnalysis(token, head, bindBack) {
   await wait(reduceMotion() ? 100 : 400);
   if (token !== routeToken) return;
   const r = analyzeRoutine(photos);
-  U.set('analysis', r);
+  saveAnalysis(r, false);
   if (!isPlus()) U.set('analysisUses', U.get('analysisUses', 0) + 1);
   render(`${head}<header class="page-head"><h1 class="h1">Your routine, analyzed</h1><p class="sub">${fmtDate(r.date, { weekday: 'long', day: 'numeric', month: 'long' })}</p></header>${analysisReport(r)}`, { tabbar: 'ask' });
   bindBack();
@@ -3001,6 +3045,7 @@ function route() {
   if ((m = path.match(/^\/quiz\/(\d+)$/))) return viewQuiz(Number(m[1]));
   if (path === '/quiz') return go(`#/quiz/${firstUnanswered()}`, true);
   if (path === '/results') return viewResults();
+  if (path === '/results/view') return viewResults({ review: true });
   if (path === '/nudge') return viewNudge();
   if (path === '/home') return viewHome(token);
   if (path === '/routine') return viewRoutine();
@@ -3015,6 +3060,8 @@ function route() {
   if ((m = path.match(/^\/add-product\/(am|pm)$/))) return viewAddProduct(m[1]);
   if (path === '/analysis') return viewAnalysis(token);
   if (path === '/analysis/last') return viewAnalysis(token, { last: true });
+  if (path === '/analysis/past') return viewAnalysis(token, { past: 'all' });
+  if (path.startsWith('/analysis/past/')) return viewAnalysis(token, { past: path.split('/')[3] });
   if (path === '/settings') return viewSettings();
   if (path === '/reset' && SB.on) return viewReset();
   return go(logged ? '#/home' : '#/', true);

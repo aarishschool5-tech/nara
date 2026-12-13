@@ -742,3 +742,7 @@ body.doc { background: var(--bg); }
 
 /* Keyboard open: hide the tab bar so the text box sits right above the keyboard */
 html.kb .tabbar { display: none; }
+
+/* Past analyses */
+.past-list .block { display: block; }
+.past-list a .small { display: block; margin-top: 2px; }
