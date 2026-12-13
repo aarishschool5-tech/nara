@@ -2864,7 +2864,7 @@ function route() {
   objectUrls.forEach((u) => URL.revokeObjectURL(u)); objectUrls = [];
   const token = ++routeToken;
   if (SB.on && /(^#|&)(access_token|error_description|error)=/.test(location.hash)) return handleAuthRedirect();
-  const path = (location.hash.replace(/^#/, '') || '/').replace(/\/+$/, '') || '/';
+  const path = (location.hash.replace(/^#/, '').split('?')[0] || '/').replace(/\/+$/, '') || '/';
   if (uid() && !isLoggedIn()) LS.del('session');
   const logged = isLoggedIn();
   if (logged) migrateQuiz();
