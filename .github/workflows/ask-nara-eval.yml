@@ -1,0 +1,46 @@
+# Runs the Ask Nara test set. Manual only (Actions tab -> Ask Nara eval -> Run workflow), because
+# every run costs a little Anthropic credit. Needs the repository secret ANTHROPIC_API_KEY.
+name: Ask Nara eval
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'compare = with and without the knowledge base; kb = with it only'
+        type: choice
+        options: [compare, kb]
+        default: compare
+      only:
+        description: 'Optional: case ids to run, comma separated (blank = all)'
+        required: false
+        default: ''
+permissions:
+  contents: read
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ai
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - name: Run
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MODE: ${{ inputs.mode }}
+          ONLY: ${{ inputs.only }}
+        run: |
+          set -- 
+          [ "$MODE" = "compare" ] && set -- --compare
+          [ -n "$ONLY" ] && set -- "$@" --only "$ONLY"
+          node evals/run.mjs "$@"
+          cat evals/results/*.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ask-nara-eval
+          path: ai/evals/results/
