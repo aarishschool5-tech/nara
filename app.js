@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.11.0';
+const APP_VERSION = '1.11.1';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -1890,17 +1890,41 @@ const AI = {
 /* What the AI is told about this person. Skin conditions are health data and are never sent. */
 function aiProfile() {
   const p = skinProfile();
-  const routine = isPlus() && customRoutine() ? activeRoutine(p) : buildRoutine({ ...p, conditions: [] });
-  const checks = getChecks();
-  const days = [...Array(30)].map((_, i) => dkey(addDays(new Date(), -i)));
-  const steps = (list) => list.map((st) => ({ name: st.name, product: st.prod }));
+  const adopted = isPlus() && customRoutine();
+  const routine = adopted ? activeRoutine(p) : buildRoutine({ ...p, conditions: [] });
   return {
     type: p.type, label: p.personalized ? p.label : null, goals: me()?.goals || [],
-    routine: { am: steps(routine.am), pm: steps(routine.pm) },
+    routineSource: adopted ? `their own routine, adopted from their analysis on ${adopted.date}` : "Nara's suggested routine for their skin type",
+    routine: {
+      am: routine.am.map((st) => ({ name: st.name, product: st.prod, how: st.why, meta: st.meta || '' })),
+      pm: routine.pm.map((st) => ({ name: st.name, product: st.prod, how: st.why, meta: st.meta || '' })),
+    },
     products: getMyProducts().map((x) => `${x.name} (${(x.slot || '').toUpperCase()})`),
     habits: habitNotes().map((h) => h[0]),
-    consistency: { days: 30, done: days.filter((k) => isDayDone(checks[k])).length, streak: streakInfo().current },
+    consistency: consistencyBrief(routine),
     analysis: lastAnalysisBrief(),
+  };
+}
+/* How consistently they follow their routine, for Ask Nara. Counts only days since they joined. */
+function consistencyBrief(routine) {
+  const checks = getChecks();
+  const joined = me()?.createdAt ? new Date(me().createdAt) : new Date();
+  const since = Math.max(1, Math.min(30, Math.floor((Date.now() - joined.getTime()) / 864e5) + 1));
+  const days = [...Array(since)].map((_, i) => dkey(addDays(new Date(), -i)));
+  const done = (list) => list.filter((k) => isDayDone(checks[k])).length;
+  const any = (slot) => days.filter((k) => (checks[k] || []).some((id) => id.startsWith(slot + '-'))).length;
+  const stepRate = (slot) => routine[slot].map((st) => ({ name: `${slot.toUpperCase()} ${st.name}`, days: days.filter((k) => (checks[k] || []).includes(st.id)).length }));
+  const rates = [...stepRate('am'), ...stepRate('pm')].sort((a, b) => a.days - b.days);
+  const s = streakInfo();
+  const today = checks[todayKey()] || [];
+  return {
+    tracked: since,
+    done30: done(days),
+    done7: done(days.slice(0, 7)),
+    amDays: any('am'), pmDays: any('pm'),
+    streak: s.current, best: s.best,
+    mostSkipped: rates.slice(0, 3).map((r) => `${r.name} (${r.days} of ${since} days)`),
+    today: today.length ? `${today.length} step(s) checked today${isDayDone(today) ? ', core done' : ''}` : 'nothing checked yet today',
   };
 }
 /* The latest AI routine analysis, trimmed to what Ask Nara needs to refer back to it. */

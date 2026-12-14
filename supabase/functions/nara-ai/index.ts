@@ -61,17 +61,30 @@ const str = (v: unknown, max: number) => String(v ?? '').slice(0, max);
 type Step = { name: string; product?: string };
 function profileText(p: Record<string, unknown> = {}) {
   const list = (v: unknown) => (Array.isArray(v) ? v.slice(0, 12).map((x) => str(x, 120)) : []);
-  const steps = (v: unknown) => (Array.isArray(v) ? (v as Step[]).slice(0, 10).map((s) => `${str(s?.name, 40)}${s?.product ? ` (Nara suggests: ${str(s.product, 80)})` : ''}`) : []);
+  type RStep = { name?: unknown; product?: unknown; how?: unknown; meta?: unknown };
+  const steps = (v: unknown) => (Array.isArray(v) ? (v as RStep[]).slice(0, 12).map((s, i) =>
+    `  ${i + 1}. ${str(s?.name, 40)}${s?.product ? `: ${str(s.product, 80)}` : ''}${s?.how ? `. How: ${str(s.how, 160)}` : ''}${s?.meta ? ` (${str(s.meta, 60)})` : ''}`) : []);
   const r = (p.routine ?? {}) as { am?: unknown; pm?: unknown };
   const c = (p.consistency ?? {}) as Record<string, unknown>;
+  const n = (x: unknown) => Number(x) || 0;
+  const tracked = n(c.tracked) || n(c.days) || 0;
+  const consistency = tracked ? [
+    `Consistency (from their check-ins over the ${tracked} day${tracked === 1 ? '' : 's'} they've used Nara, up to 30):`,
+    `  Core routine done on ${n(c.done30 ?? c.done)} of ${tracked} days; ${c.done7 !== undefined ? `${n(c.done7)} of the last ${Math.min(7, tracked)} days` : ''}.`,
+    c.amDays !== undefined ? `  Checked off any morning step on ${n(c.amDays)} days, any evening step on ${n(c.pmDays)} days.` : '',
+    `  Current streak ${n(c.streak)} days${c.best !== undefined ? `, best ${n(c.best)}` : ''}.`,
+    list(c.mostSkipped).length ? `  Least-followed steps: ${list(c.mostSkipped).join('; ')}.` : '',
+    c.today ? `  Today: ${str(c.today, 80)}.` : '',
+  ].filter(Boolean).join('\n') : 'Consistency: no check-ins yet.';
   return [
     `Skin type (from Nara's quiz): ${str(p.label || p.type || 'not known yet', 60)}`,
     `Goals: ${list(p.goals).join(', ') || 'none given'}`,
-    `Nara's suggested morning routine: ${steps(r.am).join(' → ') || 'n/a'}`,
-    `Nara's suggested evening routine: ${steps(r.pm).join(' → ') || 'n/a'}`,
+    `The routine they follow in the app (${str(p.routineSource || "Nara's suggested routine", 100)}):`,
+    `Morning:\n${steps(r.am).join('\n') || '  n/a'}`,
+    `Evening:\n${steps(r.pm).join('\n') || '  n/a'}`,
     `Products they've added in the app: ${list(p.products).join('; ') || 'none'}`,
     `Habits from the quiz: ${list(p.habits).join('; ') || 'none noted'}`,
-    `Check-ins: core routine done on ${Number(c.done) || 0} of the last ${Number(c.days) || 0} days; current streak ${Number(c.streak) || 0} days.`,
+    consistency,
     analysisText(p.analysis),
   ].filter(Boolean).join('\n');
 }
@@ -153,7 +166,7 @@ const ANALYSIS_SCHEMA = {
     },
     plan: {
       type: 'object', additionalProperties: false, required: ['changes', 'am', 'pm'],
-      description: 'Their adjusted routine, ready to follow: their own products kept where they work, in the right order, with fixes applied and gaps filled.',
+      description: 'The best version of their routine for their skin type: every recommended fix applied (drops removed, swaps replaced, conflicts resolved, gaps filled), in the right order, ready to follow.',
       properties: {
         changes: { type: 'string', description: 'One or two sentences on what you changed from what they do now, or that it already works as is.' },
         am: { type: 'array', items: PLAN_STEP, description: 'Morning steps in order.' },
@@ -173,8 +186,13 @@ const ANALYSIS_TASK = `Analyze this person's current skin care routine: the prod
 - Judge each product for their skin type and goals, how they use it, and how it works with everything else.
 - Flag real ingredient conflicts and overuse only, not theoretical ones.
 - Point out missing steps that matter for them (SPF especially).
-- Build their adjusted routine (plan): keep their own products where they work, drop or reschedule what clashes, fill important gaps with a product type in brackets, and put every step in order for morning and evening with how to apply it, how long to wait before the next step and how often.
-- Mark each product you'd drop with verdict "drop" and leave it out of the plan.
+- Build their adjusted routine (plan): the best version of THEIR routine for their skin type, goals and the habits above. It replaces their routine in the app when they adopt it, so it must be complete and ready to follow:
+  - Apply every fix you recommend: products with verdict "drop" are left out; for "swap", use the better product type in [brackets] instead; for "adjust", change how, when or how often it's used; resolve every conflict (move actives to different nights or times, reduce frequency).
+  - Fill the gaps that matter, especially morning SPF, as a product type in [brackets].
+  - Keep it realistic: no more steps than needed, new actives introduced slowly (say so in how/frequency), and the simplest routine that does the job.
+  - Order: thinnest to thickest, actives on clean dry skin when that matters, SPF last in the morning.
+  - For every step give how to apply it, how long to wait before the next step and how often, and mark what changed.
+- Mark each product you'd drop with verdict "drop".
 - Finish with exactly three next moves, most impactful first.
 Keep every note short and plain-spoken. Write for someone reading on a phone.`;
 
@@ -189,6 +207,18 @@ async function ask(params: Record<string, unknown>) {
   const text = res.content.filter((b) => b.type === 'text').map((b) => (b as { text: string }).text).join('').trim();
   console.log(`claude ${res.model} in=${res.usage.input_tokens} cache_read=${res.usage.cache_read_input_tokens ?? 0} out=${res.usage.output_tokens} stop=${res.stop_reason}`);
   return { text, stop: res.stop_reason };
+}
+
+/* A product the analysis says to drop must not stay in the routine the person adopts. */
+function cleanPlan(report: Record<string, any>) {
+  const norm = (x: unknown) => String(x ?? '').toLowerCase().replace(/^likely\s+/, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const dropped = new Set((report.products ?? []).filter((p: any) => p?.verdict === 'drop').map((p: any) => norm(p.name)).filter(Boolean));
+  if (report.plan && dropped.size) {
+    for (const slot of ['am', 'pm']) {
+      if (Array.isArray(report.plan[slot])) report.plan[slot] = report.plan[slot].filter((st: any) => !dropped.has(norm(st?.product)));
+    }
+  }
+  return report;
 }
 
 async function runAnalysis(body: Record<string, unknown>) {
@@ -208,7 +238,8 @@ async function runAnalysis(body: Record<string, unknown>) {
     messages: [{ role: 'user', content }],
   });
   if (stop === 'max_tokens') throw new Error('The analysis ran long. Try with fewer products.');
-  return JSON.parse(out);
+  const report = JSON.parse(out);
+  return cleanPlan(report);
 }
 
 async function runChat(body: Record<string, unknown>) {
@@ -223,7 +254,7 @@ async function runChat(body: Record<string, unknown>) {
     system: [
       { type: 'text', text: `${VOICE}
 
-You're chatting in the app's Ask Nara tab. Answer the question directly first, then the reason, in a few short paragraphs or a short list. Usually under 150 words; longer only if they ask for detail. Plain text: you may use "- " bullets and **bold** sparingly, never headings or tables. If they describe something they saw online, say honestly whether it fits their skin and routine, and exactly where it would go and how often.` },
+You're chatting in the app's Ask Nara tab. Answer the question directly first, then the reason, in a few short paragraphs or a short list. Usually under 150 words; longer only if they ask for detail. Plain text: you may use "- " bullets and **bold** sparingly, never headings or tables. If they describe something they saw online, say honestly whether it fits their skin and routine, and exactly where it would go and how often. You know the routine they follow in the app and how consistently they check it off: use it when it helps (e.g. "you've done your evening steps on 9 of the last 30 days, so start there"), point to the specific step they skip most when it's relevant, and praise real progress plainly. Never guilt-trip, and don't bring up their numbers when they aren't relevant to the question.` },
       { type: 'text', text: `What you know about this person (from the app):\n${profileText(body.profile as Record<string, unknown>)}\n\nThe app does not share any skin condition they may have noted; if they mention one, take it into account.` },
     ],
     output_config: { effort: 'low' },
