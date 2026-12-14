@@ -115,14 +115,16 @@ Select these data types. For every one: **used for App Functionality only**, **l
 |---|---|---|
 | Contact Info | Name | First name on the account |
 | Contact Info | Email Address | Account sign-in |
+| Health & Fitness | Health | Quiz answers about breakouts, redness and sensitivity, and anything health-related a user types to Ask Nara |
 | User Content | Photos or Videos | Product photos sent for a routine analysis |
 | User Content | Other User Content | Quiz answers, routine, check-ins, Ask Nara chat |
 | Identifiers | User ID | Account ID |
-| Purchases | Purchase History | Nara Plus subscription status |
+| Identifiers | Device ID | The notification token used to send reminders |
+| Purchases | Purchases | Nara Plus subscription status |
 
-Do **not** select: Health, Fitness, Location, Contacts, Browsing or Search History, Usage Data, Diagnostics, Financial Info, Sensitive Info, Device ID, or anything under Tracking.
+Do **not** select: Fitness, Financial Info (Apple and Stripe handle payment details; Nara never sees them), Location, Sensitive Info, Contacts, Emails or Text Messages, Audio Data, Gameplay Content, Customer Support, Browsing History, Search History, Usage Data, Diagnostics, Surroundings, Body, or Other Data.
 
-Why not Health: skin-condition answers stay on the device and are never sent, and daily skin photos stay on the device. Date of birth is only checked on the phone and is not sent.
+Skin-condition answers and daily skin photos stay on the device and are never sent. Date of birth is only checked on the phone and is not sent.
 
 **Tracking:** No. Nara has no ads, analytics or tracking.
 
@@ -132,8 +134,9 @@ Why not Health: skin-condition answers stay on the device and are never sent, an
 
 Answer the questionnaire honestly. Nara's answers:
 
-- Violence, sexual content, profanity, horror, drugs, alcohol, tobacco, gambling, contests: **None**
-- Medical or treatment information: **None** (general cosmetic guidance only)
+- Violence, sexual content, profanity, horror, gambling, contests: **None**
+- Alcohol, tobacco or drug references: **Infrequent** (the Habits cards on alcohol and smoking)
+- Medical or treatment information: **Infrequent** (general cosmetic guidance; condition notes for eczema or rosacea)
 - Health or wellness topics (if asked): **Yes**
 - Unrestricted web access: **No**
 - User-generated content shared with other users, messaging between users: **No**
