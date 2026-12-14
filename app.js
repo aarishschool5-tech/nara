@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.10.0';
+const APP_VERSION = '1.10.1';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -1672,11 +1672,11 @@ function viewLearn(section) {
   let body = '';
   if (sec === 'research') {
     body = `
-      <p class="panel-lede">Real studies in plain language, with where each was published.</p>
+      <p class="panel-lede">Real studies in plain language. Tap through to read each one.</p>
       <div class="accs">${L.research.map((r) => `
         <details class="acc">
           <summary><span><span class="acc-title">${esc(r.title)}</span><span class="acc-meta">${esc(r.source)}</span></span></summary>
-          <div class="acc-body"><p>${esc(r.summary)}</p><p class="note mt2">${esc(r.takeaway)}</p></div>
+          <div class="acc-body"><p>${esc(r.summary)}</p><p class="note mt2">${esc(r.takeaway)}</p>${/^https:\/\//.test(r.url || '') ? `<p class="mt2"><a class="study-link" href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">Read the study <span aria-hidden="true">↗</span><span class="visually-hidden"> (opens in a new tab)</span></a></p>` : ''}</div>
         </details>`).join('')}
       </div>`;
   } else if (sec === 'habits') {

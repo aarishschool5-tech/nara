@@ -763,3 +763,6 @@ html.kb main { padding-bottom: var(--s3); }
 .plan-current { text-align: center; }
 .from-plan { margin: 0 0 var(--s2); }
 .linklike { background: none; border: 0; padding: 0; min-height: 0; font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+/* Research: link to the study */
+.study-link { font-size: 12px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink); text-underline-offset: 3px; }

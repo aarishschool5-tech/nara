@@ -1,5 +1,6 @@
 /* Nara — Learn content. General education, not medical advice.
- * Research entries cite real, published studies (journal + year). Keep claims modest and accurate when editing.
+ * Research entries cite real, published studies: source = 'First author et al., Journal, year', url = the study's
+ * PubMed page (or DOI link). Keep claims modest and accurate when editing.
  * types: skin types an entry is most relevant to ('all' = everyone). Used to show a "For your skin" tag.
  */
 window.NARA_LEARN = {
@@ -8,43 +9,50 @@ window.NARA_LEARN = {
   research: [
     {
       title: 'Daily sunscreen measurably slows skin aging',
-      source: 'Annals of Internal Medicine, 2013',
+      source: 'Hughes et al., Annals of Internal Medicine, 2013',
+      url: 'https://pubmed.ncbi.nlm.nih.gov/23732711/',
       summary: 'In a randomized trial in Nambour, Australia, adults told to apply sunscreen every day showed 24% less skin aging over four and a half years than those who used it when they felt like it. It is one of the few long-term trials of an anti-aging habit in real life.',
       takeaway: 'Every day beats "when it’s sunny". The habit is the treatment.',
     },
     {
       title: 'Identical twins: lifestyle shows on the face',
-      source: 'Plastic and Reconstructive Surgery, 2009',
+      source: 'Guyuron et al., Plastic and Reconstructive Surgery, 2009',
+      url: 'https://pubmed.ncbi.nlm.nih.gov/19337100/',
       summary: 'A study of identical twins found that the twin who smoked, spent more time in the sun or had more stress tended to look older than their genetically identical sibling.',
       takeaway: 'Your genes set the starting point. Your habits decide a lot of the rest.',
     },
     {
       title: 'Stress slows how fast your skin barrier repairs',
-      source: 'Archives of Dermatology, 2001',
+      source: 'Garg et al., Archives of Dermatology, 2001',
+      url: 'https://pubmed.ncbi.nlm.nih.gov/11176661/',
       summary: 'Researchers tested students during exams and during holidays. Under exam stress, their skin barrier took noticeably longer to recover after being disrupted.',
       takeaway: 'Stressful weeks are when gentle, barrier-first care matters most.',
     },
     {
       title: 'Poor sleepers showed more signs of skin aging',
-      source: 'Clinical and Experimental Dermatology, 2015',
+      source: 'Oyetakin-White et al., Clinical and Experimental Dermatology, 2015',
+      url: 'https://pubmed.ncbi.nlm.nih.gov/25266053/',
       summary: 'In a small study of women, poor-quality sleepers had more signs of intrinsic aging and recovered more slowly from a barrier disruption and from UV redness than good sleepers.',
       takeaway: 'It was a small study, but it fits everything else we know: skin repairs while you sleep.',
     },
     {
       title: 'A lower-glycemic diet improved acne in a trial',
-      source: 'American Journal of Clinical Nutrition, 2007',
+      source: 'Smith et al., American Journal of Clinical Nutrition, 2007',
+      url: 'https://pubmed.ncbi.nlm.nih.gov/17616769/',
       summary: 'Young men who switched to a low-glycemic-load diet (fewer refined carbohydrates and sugary foods) for 12 weeks had fewer acne lesions than those on a typical diet. Other studies link dairy, especially skim milk, with acne, but that evidence is observational.',
       takeaway: 'Diet is not the whole story for acne, but it can be part of it.',
     },
     {
       title: 'Visible light can deepen pigmentation in darker skin',
-      source: 'Journal of Investigative Dermatology, 2010',
+      source: 'Mahmoud et al., Journal of Investigative Dermatology, 2010',
+      url: 'https://doi.org/10.1038/jid.2010.95',
       summary: 'Visible light (not just UV) produced darker, longer-lasting pigmentation in people with medium to dark skin tones. Tinted sunscreens containing iron oxides help block visible light; untinted ones mostly do not.',
       takeaway: 'If dark spots or melasma are your concern, look for a tinted, iron-oxide sunscreen.',
     },
     {
       title: 'The retinoid that started it all',
-      source: 'JAMA, 1988',
+      source: 'Weiss et al., JAMA, 1988',
+      url: 'https://pubmed.ncbi.nlm.nih.gov/3336176/',
       summary: 'A controlled trial showed that tretinoin, a prescription retinoid, visibly improved sun-damaged skin. Decades later, retinoids remain the most studied topical ingredients for photoaging; over-the-counter retinol works more slowly through the same pathway.',
       takeaway: 'Few skincare ingredients have this much evidence behind them.',
     },
