@@ -748,3 +748,18 @@ html.kb main { padding-bottom: var(--s3); }
 /* Past analyses */
 .past-list .block { display: block; }
 .past-list a .small { display: block; margin-top: 2px; }
+
+/* Adjusted routine from an analysis (Plus) */
+.plan-slot { margin-top: var(--s3); }
+.plan-steps { list-style: none; padding: 0; margin: var(--s1) 0 0; border-top: var(--line); }
+.plan-steps li { padding: var(--s2) 0; border-bottom: var(--hair); display: grid; grid-template-columns: 32px 1fr; gap: var(--s2); }
+.plan-steps .n { font-size: 12px; font-weight: 600; letter-spacing: 0.1em; color: var(--ink-72); padding-top: 2px; }
+.plan-steps .grow > span { display: block; }
+.plan-steps .grow > span.row { display: flex; align-items: center; justify-content: space-between; gap: var(--s1); }
+.plan-steps .row b { font-weight: 600; }
+.plan-prod { font-size: 13px; margin: 4px 0; }
+.plan-prod::before { content: '→ '; color: var(--accent); }
+.step-meta { font-size: 11px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-72); margin-top: 6px; }
+.plan-current { text-align: center; }
+.from-plan { margin: 0 0 var(--s2); }
+.linklike { background: none; border: 0; padding: 0; min-height: 0; font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }

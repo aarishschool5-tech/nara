@@ -105,10 +105,24 @@ Rules:
 - No brand promotion. Name products only when the person named them or asks for examples.`;
 
 /* ---------- Routine analysis ---------- */
+const PLAN_STEP = {
+      type: 'object', additionalProperties: false,
+      required: ['kind', 'name', 'product', 'how', 'wait', 'frequency', 'change'],
+      properties: {
+        kind: { type: 'string', enum: ['cleanse', 'tone', 'treat', 'serum', 'eye', 'moisturize', 'spf', 'other'] },
+        name: { type: 'string', description: 'Short step name, e.g. "Cleanse", "Vitamin C serum", "Retinol".' },
+        product: { type: 'string', description: 'Their product for this step. For a step they need but don\'t have, the product type in brackets, e.g. "[Broad-spectrum SPF 30+]".' },
+        how: { type: 'string', description: 'How to apply it, one short sentence: amount and technique.' },
+        wait: { type: 'string', description: 'How long to wait before the next step, e.g. "None", "1 minute", "Until dry, about 2 minutes".' },
+        frequency: { type: 'string', description: 'e.g. "Daily", "2-3 nights a week", "Alternate nights".' },
+        change: { type: 'string', enum: ['same', 'adjusted', 'new', 'moved'], description: 'same: as they do it now; adjusted: same product, used differently; new: a gap to fill; moved: different time of day or position.' },
+  },
+};
+
 const ANALYSIS_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['headline', 'summary', 'fit', 'products', 'conflicts', 'gaps', 'order', 'next_moves'],
+  required: ['headline', 'summary', 'fit', 'products', 'conflicts', 'gaps', 'plan', 'next_moves'],
   properties: {
     headline: { type: 'string', description: 'One short sentence verdict, under 12 words.' },
     summary: { type: 'string', description: '2-3 sentences on how the routine works as a whole for their skin.' },
@@ -137,11 +151,13 @@ const ANALYSIS_SCHEMA = {
       items: { type: 'object', additionalProperties: false, required: ['step', 'why', 'look_for'],
         properties: { step: { type: 'string' }, why: { type: 'string' }, look_for: { type: 'string', description: 'A product type or key ingredient, not a brand.' } } },
     },
-    order: {
-      type: 'object', additionalProperties: false, required: ['am', 'pm'],
+    plan: {
+      type: 'object', additionalProperties: false, required: ['changes', 'am', 'pm'],
+      description: 'Their adjusted routine, ready to follow: their own products kept where they work, in the right order, with fixes applied and gaps filled.',
       properties: {
-        am: { type: 'array', items: { type: 'string' }, description: 'Their own products in the right morning order, with any gap in [brackets].' },
-        pm: { type: 'array', items: { type: 'string' }, description: 'Evening order, same style. Note weekly items as "(2-3x a week)".' },
+        changes: { type: 'string', description: 'One or two sentences on what you changed from what they do now, or that it already works as is.' },
+        am: { type: 'array', items: PLAN_STEP, description: 'Morning steps in order.' },
+        pm: { type: 'array', items: PLAN_STEP, description: 'Evening steps in order. Weekly or alternate-night items are steps with that frequency.' },
       },
     },
     next_moves: {
@@ -157,7 +173,8 @@ const ANALYSIS_TASK = `Analyze this person's current skin care routine: the prod
 - Judge each product for their skin type and goals, how they use it, and how it works with everything else.
 - Flag real ingredient conflicts and overuse only, not theoretical ones.
 - Point out missing steps that matter for them (SPF especially).
-- Put their own products in the right order for morning and evening.
+- Build their adjusted routine (plan): keep their own products where they work, drop or reschedule what clashes, fill important gaps with a product type in brackets, and put every step in order for morning and evening with how to apply it, how long to wait before the next step and how often.
+- Mark each product you'd drop with verdict "drop" and leave it out of the plan.
 - Finish with exactly three next moves, most impactful first.
 Keep every note short and plain-spoken. Write for someone reading on a phone.`;
 
@@ -185,7 +202,7 @@ async function runAnalysis(body: Record<string, unknown>) {
     { type: 'text', text: `About this person:\n${profileText(body.profile as Record<string, unknown>)}\n\nWhat they say they use:\n${text || '(see photos)'}\n\n${ANALYSIS_TASK}` },
   ];
   const { text: out, stop } = await ask({
-    max_tokens: 6000,
+    max_tokens: 9000,
     system: VOICE,
     output_config: { effort: 'medium', format: { type: 'json_schema', schema: ANALYSIS_SCHEMA } },
     messages: [{ role: 'user', content }],

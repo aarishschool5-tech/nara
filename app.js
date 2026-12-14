@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.9.2';
+const APP_VERSION = '1.10.0';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -624,6 +624,40 @@ function buildRoutine(p) {
   }
   if (has('psoriasis')) step(pm, 'pm-moisturize').why = 'Thick, fragrance-free cream; never scrub patches.';
   return { am, pm };
+}
+
+/* ---- Plus: a routine adopted from a routine analysis replaces Nara's suggested one ---- */
+const PLAN_IDS = { am: { cleanse: 'am-cleanse', tone: 'am-tone', serum: 'am-serum', moisturize: 'am-moisturize', spf: 'am-spf' },
+  pm: { cleanse: 'pm-cleanse', treat: 'pm-treat', serum: 'pm-serum', moisturize: 'pm-moisturize' } };
+const planWait = (w) => (w && !/^none$/i.test(w) ? `Wait ${String(w).replace(/^wait\s*/i, '')}` : '');
+function planToRoutine(plan, p) {
+  const base = buildRoutine(p);
+  const out = {};
+  for (const slot of ['am', 'pm']) {
+    const used = new Set();
+    out[slot] = (plan[slot] || []).map((st, i) => {
+      let id = PLAN_IDS[slot][st.kind];
+      if (!id || used.has(id)) id = `${slot}-p${i + 1}`;
+      used.add(id);
+      const product = String(st.product || '');
+      const meta = [st.frequency && !/^daily$/i.test(st.frequency) ? st.frequency : '', planWait(st.wait)].filter(Boolean).join(' · ');
+      return { id, name: st.name, why: st.how, prod: product.replace(/^\[|\]$/g, ''), need: /^\[.*\]$/.test(product), meta, core: CORE_STEPS.includes(id), fromPlan: true };
+    });
+  }
+  // A day only counts with the core steps, so make sure they are always there
+  for (const id of CORE_STEPS) {
+    if (out.am.some((x) => x.id === id)) continue;
+    const d = base.am.find((x) => x.id === id);
+    const at = id === 'am-cleanse' ? 0 : out.am.length;
+    out.am.splice(at, 0, { ...d });
+  }
+  return out;
+}
+const customRoutine = () => U.get('customRoutine');
+function activeRoutine(p = skinProfile()) {
+  const c = customRoutine();
+  if (c && isPlus()) return planToRoutine(c.plan, p);
+  return buildRoutine(p);
 }
 
 function habitNotes() {
@@ -1326,7 +1360,8 @@ function viewNudge() {
 let routineTab = new Date().getHours() < 15 ? 'am' : 'pm';
 function mountRoutine(container, onChange) {
   const p = skinProfile();
-  const routine = buildRoutine(p);
+  const routine = activeRoutine(p);
+  const custom = isPlus() && customRoutine();
   const imgs = {};
   const draw = () => {
     const today = getChecks()[todayKey()] || [];
@@ -1334,6 +1369,7 @@ function mountRoutine(container, onChange) {
     const coreDone = isDayDone(today);
     const thumb = (x) => imgs[x.id] ? `<img class="mine-img" src="${imgs[x.id]}" alt="">` : '<span class="mine-img" aria-hidden="true"></span>';
     container.innerHTML = `
+      ${custom ? `<p class="small muted from-plan">Your routine from your analysis on ${esc(fmtDate(custom.date, { day: 'numeric', month: 'long' }))}. <button type="button" class="linklike" id="resetRoutine">Use Nara's routine</button></p>` : ''}
       <div class="tabs" role="tablist" aria-label="Routine time">
         <button class="tab" role="tab" id="tab-am" aria-controls="steps" aria-selected="${routineTab === 'am'}" data-t="am">AM</button>
         <button class="tab" role="tab" id="tab-pm" aria-controls="steps" aria-selected="${routineTab === 'pm'}" data-t="pm">PM</button>
@@ -1346,7 +1382,8 @@ function mountRoutine(container, onChange) {
             <span class="txt">
               <span class="name">${esc(s.name)}${s.core ? ' <span class="tag core">Core</span>' : ''}${s.optional ? ' <span class="tag">Optional</span>' : ''}</span>
               ${s.custom ? '' : `<span class="why" style="display:block">${esc(s.why)}</span>`}
-              ${s.mine.length ? '' : `<span class="prod" style="display:block">${esc(s.prod)}</span>`}
+              ${s.mine.length ? '' : `<span class="prod" style="display:block">${s.need ? 'Look for: ' : ''}${esc(s.prod)}</span>`}
+              ${s.meta ? `<span class="step-meta" style="display:block">${esc(s.meta)}</span>` : ''}
             </span>
           </label>
           ${s.mine.map((x) => `<div class="mine">${thumb(x)}<span class="grow"><span class="mine-name">${esc(x.name)}</span><span class="mine-sub">${s.custom ? 'Your product · own step' : 'Your product'}</span></span><button class="icon-btn mine-del" data-del="${x.id}" aria-label="Remove ${esc(x.name)} from your routine">×</button></div>`).join('')}
@@ -1358,6 +1395,10 @@ function mountRoutine(container, onChange) {
         <span class="arrow" aria-hidden="true">+</span>
       </a>
       <p class="routine-status ${coreDone ? 'ok' : ''}" role="status">${coreStatus(today)}</p>`;
+    $('#resetRoutine', container)?.addEventListener('click', () => {
+      if (!confirm("Switch back to Nara's suggested routine? Your analysis stays in Past analyses.")) return;
+      U.del('customRoutine'); toast("Back to Nara's routine."); route();
+    });
     $$('.tab', container).forEach((t) => t.addEventListener('click', () => { routineTab = t.dataset.t; draw(); $(`#tab-${routineTab}`, container).focus(); }));
     $$('.tab', container).forEach((t) => t.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { routineTab = routineTab === 'am' ? 'pm' : 'am'; draw(); $(`#tab-${routineTab}`, container).focus(); } }));
     $$('.mine-del', container).forEach((b) => b.addEventListener('click', async () => {
@@ -1849,7 +1890,7 @@ const AI = {
 /* What the AI is told about this person. Skin conditions are health data and are never sent. */
 function aiProfile() {
   const p = skinProfile();
-  const routine = buildRoutine({ ...p, conditions: [] });
+  const routine = isPlus() && customRoutine() ? activeRoutine(p) : buildRoutine({ ...p, conditions: [] });
   const checks = getChecks();
   const days = [...Array(30)].map((_, i) => dkey(addDays(new Date(), -i)));
   const steps = (list) => list.map((st) => ({ name: st.name, product: st.prod }));
@@ -2009,6 +2050,34 @@ function analysisReport(r) {
 
 const VERDICT = { keep: 'Keep', adjust: 'Adjust', swap: 'Swap', drop: 'Drop' };
 const FIT = { great: 'Works well together', good: 'Mostly working', mixed: 'Needs some changes', poor: 'Working against you' };
+const CHANGE = { adjusted: 'Adjusted', new: 'New', moved: 'Moved' };
+function planPanel(r) {
+  const list = (label, steps) => steps?.length ? `<div class="plan-slot"><p class="label">${label}</p><ol class="plan-steps">${steps.map((st, i) => `
+    <li><span class="n">${pad(i + 1)}</span><span class="grow">
+      <span class="row between"><b>${esc(st.name)}</b>${CHANGE[st.change] ? `<span class="tag ${st.change === 'new' ? 'adjust' : ''}">${CHANGE[st.change]}</span>` : ''}</span>
+      <span class="plan-prod">${/^\[.*\]$/.test(st.product) ? `Look for: ${esc(st.product.slice(1, -1))}` : esc(st.product)}</span>
+      <span class="small">${esc(st.how)}</span>
+      <span class="step-meta">${[st.frequency, planWait(st.wait) || 'No wait'].filter(Boolean).map(esc).join(' · ')}</span>
+    </span></li>`).join('')}</ol></div>` : '';
+  const current = isPlus() && customRoutine()?.id && customRoutine().id === r.id;
+  return `<section class="panel plan">
+      <div class="panel-head"><h2>Your adjusted routine</h2></div>
+      ${r.plan.changes ? `<p class="small muted">${esc(r.plan.changes)}</p>` : ''}
+      ${list('Morning', r.plan.am)}${list('Evening', r.plan.pm)}
+      ${current ? '<p class="label mt3 plan-current">This is your current routine</p>' : '<button type="button" class="btn primary block mt3 use-plan">Use this as my routine</button>'}
+    </section>`;
+}
+function bindPlan(r) {
+  const b = $('.use-plan');
+  if (!b) return;
+  b.addEventListener('click', () => {
+    if (!isPlus()) return go('#/plus');
+    if (customRoutine() && !confirm('Replace your current routine with this one?')) return;
+    U.set('customRoutine', { id: r.id, date: r.date, plan: r.plan });
+    toast('Your routine is updated.');
+    go('#/routine');
+  });
+}
 function aiReport(r) {
   const order = (label, list) => list?.length ? `<div><p class="label">${label}</p><ol class="order">${list.map((x) => `<li>${esc(x)}</li>`).join('')}</ol></div>` : '';
   return `
@@ -2034,7 +2103,8 @@ function aiReport(r) {
       <div class="panel-head"><h2>What's missing</h2></div>
       <ol class="principles">${r.gaps.map((g, i) => `<li><span class="n">${pad(i + 1)}</span><span><b>${esc(g.step)}</b>${esc(g.why)} Look for: ${esc(g.look_for)}.</span></li>`).join('')}</ol>
     </section>` : ''}
-    ${(r.order?.am?.length || r.order?.pm?.length) ? `<section class="panel">
+    ${r.plan && (r.plan.am?.length || r.plan.pm?.length) ? planPanel(r) : ''}
+    ${!r.plan && (r.order?.am?.length || r.order?.pm?.length) ? `<section class="panel">
       <div class="panel-head"><h2>Your order</h2></div>
       <div class="order-cols">${order('Morning', r.order.am)}${order('Evening', r.order.pm)}</div>
     </section>` : ''}
@@ -2056,6 +2126,7 @@ async function viewAnalysis(token, { last = false, past = null } = {}) {
     render(`${head}<header class="page-head"><h1 class="h1">${title}</h1><p class="sub">${fmtDate(r.date, { weekday: 'long', day: 'numeric', month: 'long' })}</p></header>${ai ? aiReport(r) : analysisReport(r)}
       ${ai && canAnalyze() ? '<a class="btn block mt3" href="#/analysis" id="again">Analyze again</a>' : ''}`, { tabbar: 'ask' });
     bindBack();
+    if (ai) bindPlan(r);
   };
 
   if ((last || past) && !isPlus()) {
@@ -2078,7 +2149,9 @@ async function viewAnalysis(token, { last = false, past = null } = {}) {
     const x = analysisHistory().find((y) => String(y.id) === String(past));
     if (!x) return go('#/analysis/past', true);
     render(`${head}<header class="page-head"><h1 class="h1">Your routine, analyzed</h1><p class="sub">${fmtDate(x.r.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p></header>${x.ai ? aiReport(x.r) : analysisReport(x.r)}`, { tabbar: 'ask' });
-    return bindBack();
+    bindBack();
+    if (x.ai) bindPlan(x.r);
+    return;
   }
 
   if (!canAnalyze()) {
@@ -2162,7 +2235,7 @@ async function viewAnalysis(token, { last = false, past = null } = {}) {
       return;
     }
     clearInterval(tick);
-    const report = { ...res.report, date: todayKey(), type: p.personalized ? p.label : null };
+    const report = { ...res.report, id: Date.now(), date: todayKey(), type: p.personalized ? p.label : null };
     saveAnalysis(report, true);
     if (!isPlus() && !res.plus) U.set('analysisUses', U.get('analysisUses', 0) + 1);
     analysisDraft = { text: null, photos: [] };
@@ -2627,7 +2700,7 @@ function viewAddProduct(slot) {
     $('#back').addEventListener('click', back); $('#notNow').addEventListener('click', back);
     return;
   }
-  const routine = buildRoutine(skinProfile());
+  const routine = activeRoutine();
   const other = slot === 'am' ? 'pm' : 'am';
   const opts = (sl) => routine[sl].map((st) => `<option value="${st.id}">${sl.toUpperCase()} · ${esc(st.name)}</option>`).join('') + `<option value="new:${sl}">${sl.toUpperCase()} · Its own step</option>`;
   render(`
