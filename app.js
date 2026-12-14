@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.11.1';
+const APP_VERSION = '1.12.0';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -720,6 +720,7 @@ const ICON = {
   learn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 5.5c3-1.2 6-1.2 9 .6v14c-3-1.8-6-1.8-9-.6z"/><path d="M21 5.5c-3-1.2-6-1.2-9 .6v14c3-1.8 6-1.8 9-.6z"/></svg>',
   profile: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.4-4 4.4-6 8-6s6.6 2 8 6"/></svg>',
   settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 6h11M18 6h3M3 12h4M11 12h10M3 18h13M20 18h1"/><rect x="14" y="4" width="4" height="4"/><rect x="7" y="10" width="4" height="4"/><rect x="16" y="16" width="4" height="4"/></svg>',
+  image: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17.5l5-5 3.5 3.5 2.5-2.5 5 5"/></svg>',
   camera: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="7" width="18" height="13"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8.5 7l1.5-3h4l1.5 3"/></svg>',
   ask: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3.5 4.5h17v12h-9l-5 4v-4h-3z"/><path d="M12 7.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/></svg>',
   send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
@@ -1367,9 +1368,8 @@ function mountRoutine(container, onChange) {
     const today = getChecks()[todayKey()] || [];
     const steps = routineWithProducts(routine, routineTab);
     const coreDone = isDayDone(today);
-    const thumb = (x) => imgs[x.id] ? `<img class="mine-img" src="${imgs[x.id]}" alt="">` : '<span class="mine-img" aria-hidden="true"></span>';
+    const thumb = (x) => imgs[x.id] ? `<img class="mine-img" src="${imgs[x.id]}" alt="">` : `<span class="mine-img mine-letter" aria-hidden="true">${esc((x.name || '?').trim().charAt(0).toUpperCase())}</span>`;
     container.innerHTML = `
-      ${custom ? `<p class="small muted from-plan">Your routine from your analysis on ${esc(fmtDate(custom.date, { day: 'numeric', month: 'long' }))}. <button type="button" class="linklike" id="resetRoutine">Use Nara's routine</button></p>` : ''}
       <div class="tabs" role="tablist" aria-label="Routine time">
         <button class="tab" role="tab" id="tab-am" aria-controls="steps" aria-selected="${routineTab === 'am'}" data-t="am">AM</button>
         <button class="tab" role="tab" id="tab-pm" aria-controls="steps" aria-selected="${routineTab === 'pm'}" data-t="pm">PM</button>
@@ -1391,10 +1391,11 @@ function mountRoutine(container, onChange) {
       </ul>
       <a class="add-product" href="#/add-product/${routineTab}">
         <span class="add-icon">${ICON.camera}</span>
-        <span class="grow"><b>Add a product</b><span>Snap a photo of what you use</span></span>
+        <span class="grow"><b>Add a product</b><span>Add what you use, with a photo if you like</span></span>
         <span class="arrow" aria-hidden="true">+</span>
       </a>
-      <p class="routine-status ${coreDone ? 'ok' : ''}" role="status">${coreStatus(today)}</p>`;
+      <p class="routine-status ${coreDone ? 'ok' : ''}" role="status">${coreStatus(today)}</p>
+      ${custom ? '<button type="button" class="btn block mt3" id="resetRoutine">Use Nara\'s routine</button>' : ''}`;
     $('#resetRoutine', container)?.addEventListener('click', () => {
       if (!confirm("Switch back to Nara's suggested routine? Your analysis stays in Past analyses.")) return;
       U.del('customRoutine'); toast("Back to Nara's routine."); route();
@@ -1409,6 +1410,7 @@ function mountRoutine(container, onChange) {
       toast(`${x.name} removed.`); draw();
     }));
     $$('input[type=checkbox]', container).forEach((cb) => cb.addEventListener('change', () => {
+      if (checkNewDay()) return;
       const wasDone = isDayDone(getChecks()[todayKey()]);
       toggleStep(cb.dataset.id, cb.checked);
       const nowDone = isDayDone(getChecks()[todayKey()]);
@@ -1430,10 +1432,19 @@ function mountRoutine(container, onChange) {
 /* ---- My products (Plus): photos of the user's own products, placed in their routine ---- */
 const getMyProducts = () => U.get('myProducts', []);
 const saveMyProducts = (list) => U.set('myProducts', list);
+// Where a product sits: step ids ('am-cleanse') and/or its own step ('new:am'). Older items had one place.
+const productPlaces = (x) => x.places || (x.step ? [x.step] : [`new:${x.slot || 'am'}`]);
+const placeSlot = (pl) => (pl.startsWith('new:') ? pl.slice(4) : pl.slice(0, 2));
+const productSlots = (x) => [...new Set(productPlaces(x).map(placeSlot))];
 function routineWithProducts(routine, slot) {
   const mine = getMyProducts();
-  const steps = routine[slot].map((st) => ({ ...st, mine: mine.filter((x) => x.step === st.id) }));
-  mine.filter((x) => !x.step && x.slot === slot).forEach((x) => steps.push({ id: `my-${x.id}`, name: x.name, why: 'Your product', custom: true, mine: [x] }));
+  const ids = new Set(routine[slot].map((st) => st.id));
+  const steps = routine[slot].map((st) => ({ ...st, mine: mine.filter((x) => productPlaces(x).includes(st.id)) }));
+  mine.forEach((x) => {
+    // Its own step here, or a step this routine doesn't have (e.g. after switching routines)
+    const own = productPlaces(x).some((pl) => pl === `new:${slot}` || (!pl.startsWith('new:') && placeSlot(pl) === slot && !ids.has(pl)));
+    if (own) steps.push({ id: x.places ? `my-${x.id}-${slot}` : `my-${x.id}`, name: x.name, why: 'Your product', custom: true, mine: [x] });
+  });
   return steps;
 }
 
@@ -1899,7 +1910,7 @@ function aiProfile() {
       am: routine.am.map((st) => ({ name: st.name, product: st.prod, how: st.why, meta: st.meta || '' })),
       pm: routine.pm.map((st) => ({ name: st.name, product: st.prod, how: st.why, meta: st.meta || '' })),
     },
-    products: getMyProducts().map((x) => `${x.name} (${(x.slot || '').toUpperCase()})`),
+    products: getMyProducts().map((x) => `${x.name} (${productSlots(x).join(' + ').toUpperCase()})`),
     habits: habitNotes().map((h) => h[0]),
     consistency: consistencyBrief(routine),
     analysis: lastAnalysisBrief(),
@@ -2193,7 +2204,7 @@ async function viewAnalysis(token, { last = false, past = null } = {}) {
   if (!AI.available()) return localAnalysis(token, head, bindBack);
 
   // ---- The form: photos of what they use, and/or a typed list ----
-  if (analysisDraft.text === null) analysisDraft.text = getMyProducts().map((x) => `${(x.slot || '').toUpperCase()}: ${x.name}`).join('\n');
+  if (analysisDraft.text === null) analysisDraft.text = getMyProducts().map((x) => `${productSlots(x).join(' + ').toUpperCase()}: ${x.name}`).join('\n');
   const draw = () => {
     const ph = analysisDraft.photos;
     render(`${head}
@@ -2725,8 +2736,14 @@ function viewAddProduct(slot) {
     return;
   }
   const routine = activeRoutine();
-  const other = slot === 'am' ? 'pm' : 'am';
-  const opts = (sl) => routine[sl].map((st) => `<option value="${st.id}">${sl.toUpperCase()} · ${esc(st.name)}</option>`).join('') + `<option value="new:${sl}">${sl.toUpperCase()} · Its own step</option>`;
+  const order = slot === 'am' ? ['am', 'pm'] : ['pm', 'am'];
+  const opt = (val, label, on) => `<label class="check"><input type="checkbox" name="place" value="${val}" ${on ? 'checked' : ''}><span class="box" aria-hidden="true"></span><span>${label}</span></label>`;
+  const group = (sl) => `
+      <fieldset class="place-group">
+        <legend class="label">${sl === 'am' ? 'Morning' : 'Evening'}</legend>
+        ${routine[sl].map((st) => opt(st.id, esc(st.name), false)).join('')}
+        ${opt(`new:${sl}`, 'Its own step', false)}
+      </fieldset>`;
   render(`
     <div class="topbar"><a class="icon-btn" href="#/routine" id="back" aria-label="Back">${ICON.back}</a><span class="label">Add a product</span><span style="width:44px"></span></div>
     <header class="page-head">
@@ -2735,48 +2752,56 @@ function viewAddProduct(slot) {
     </header>
     <form id="addForm" novalidate>
       <section class="panel">
-        <label class="shot" for="prodIn">
-          <span class="shot-empty">${ICON.camera}<b>Take a photo of the product</b><span>Front label, good light</span></span>
-          <img id="prodPreview" alt="Your product photo" hidden>
-          <input type="file" id="prodIn" accept="image/*" capture="environment" aria-label="Take a photo of the product">
-        </label>
+        <div class="panel-head"><h2>Photo</h2><span class="small muted">Optional</span></div>
+        <img id="prodPreview" class="prod-preview" alt="Your product photo" hidden>
+        <div class="photo-btns">
+          <label class="btn sm" for="prodCam">${ICON.camera}<span>Take photo</span></label>
+          <label class="btn sm" for="prodLib">${ICON.image}<span>Upload from photos</span></label>
+        </div>
+        <input type="file" id="prodCam" class="sr-file" accept="image/*" capture="environment" aria-label="Take a photo of the product">
+        <input type="file" id="prodLib" class="sr-file" accept="image/*" aria-label="Choose a photo of the product">
+        <button type="button" class="linklike small mt2" id="prodClear" hidden>Remove photo</button>
       </section>
       <section class="panel">
         <label class="field"><span class="label">Product name</span>
-          <input class="input mt1" id="prodName" maxlength="60" autocomplete="off" placeholder="e.g. CeraVe Hydrating Cleanser" required></label>
-        <label class="field mt3"><span class="label">Where does it go?</span>
-          <select class="input mt1" id="prodStep">${opts(slot)}${opts(other)}</select></label>
+          <input class="input mt1" id="prodName" maxlength="60" autocomplete="off" placeholder="e.g. CeraVe Moisturizing Cream" required></label>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>Where it goes</h2></div>
+        <p class="small muted" style="margin:-8px 0 16px">Pick every step you use it in, morning and evening.</p>
+        ${order.map(group).join('')}
       </section>
       <button class="btn primary block mt3" type="submit" id="save">Add to my routine</button>
     </form>`, { tabbar: 'routine' });
 
   $('#back').addEventListener('click', (e) => { e.preventDefault(); history.length > 1 ? history.back() : go('#/routine'); });
   let blob = null;
-  $('#prodIn').addEventListener('change', async (e) => {
+  const showPhoto = () => {
+    const img = $('#prodPreview');
+    if (blob) { img.src = blobUrl(blob); img.hidden = false; } else { img.hidden = true; img.removeAttribute('src'); }
+    $('#prodClear').hidden = !blob;
+  };
+  ['#prodCam', '#prodLib'].forEach((sel) => $(sel).addEventListener('change', async (e) => {
     const f = e.target.files && e.target.files[0];
+    e.target.value = '';
     if (!f) return;
-    try {
-      blob = await compressImage(f);
-      const img = $('#prodPreview');
-      img.src = blobUrl(blob); img.hidden = false;
-      $('.shot-empty').hidden = true;
-      $('#prodName').focus();
-    } catch { toast("That photo couldn't be read. Try another."); }
-  });
+    try { blob = await compressImage(f); showPhoto(); if (!$('#prodName').value) $('#prodName').focus(); }
+    catch { toast("That photo couldn't be read. Try another."); }
+  }));
+  $('#prodClear').addEventListener('click', () => { blob = null; showPhoto(); });
   $('#addForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const name = $('#prodName').value.trim();
-    if (!blob) return toast('Take a photo of the product first.');
     if (!name) { $('#prodName').setAttribute('aria-invalid', 'true'); $('#prodName').focus(); return toast('Give the product a name.'); }
-    const where = $('#prodStep').value;
+    const places = $$('input[name=place]:checked').map((c) => c.value);
+    if (!places.length) return toast('Pick at least one place in your routine.');
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    const isNew = where.startsWith('new:');
-    const item = { id, name, step: isNew ? null : where, slot: isNew ? where.slice(4) : where.slice(0, 2), addedAt: Date.now() };
+    const item = { id, name, places, slot: placeSlot(places[0]), photo: !!blob, addedAt: Date.now() };
     $('#save').disabled = true;
     try {
-      await Photos.putProduct(id, blob);
+      if (blob) await Photos.putProduct(id, blob);
       saveMyProducts([...getMyProducts(), item]);
-      routineTab = item.slot;
+      routineTab = productSlots(item).includes(routineTab) ? routineTab : item.slot;
       toast(`${name} added to your routine.`);
       go('#/routine', true);
     } catch {
@@ -3196,11 +3221,21 @@ document.addEventListener('visibilitychange', () => {
   Plus.refresh({ force: card }).then((on) => { if (card && on && location.hash.startsWith('#/plus')) go('#/plus/welcome'); });
 });
 window.addEventListener('DOMContentLoaded', route);
-// Re-render the home screen when returning to it on a new day (streak / date roll-over).
+// New day: today's checklist starts empty. Re-render whenever the date has changed since the screen was
+// drawn: on returning to the app (iPhone 'resume' too), on focus, and once a minute while it stays open.
 let lastDay = todayKey();
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && todayKey() !== lastDay) { lastDay = todayKey(); route(); }
-});
+function checkNewDay() {
+  if (todayKey() === lastDay) return false;
+  lastDay = todayKey();
+  if (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && document.activeElement.type !== 'checkbox') return true;
+  route();
+  return true;
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkNewDay(); });
+document.addEventListener('resume', checkNewDay);
+window.addEventListener('focus', checkNewDay);
+window.addEventListener('pageshow', checkNewDay);
+setInterval(() => { if (document.visibilityState === 'visible') checkNewDay(); }, 60000);
 
 /* ==========================================================================
    Service worker: auto-update on every launch and every return to foreground

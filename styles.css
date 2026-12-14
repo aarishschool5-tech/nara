@@ -766,3 +766,14 @@ html.kb main { padding-bottom: var(--s3); }
 
 /* Research: link to the study */
 .study-link { font-size: 12px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink); text-underline-offset: 3px; }
+
+/* Add a product: optional photo, several places */
+.sr-file { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.photo-btns { display: grid; grid-template-columns: 1fr; gap: var(--s1); }
+.photo-btns .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
+.photo-btns .btn svg { width: 18px; height: 18px; }
+.prod-preview { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border: var(--line); margin-bottom: var(--s2); }
+.place-group { border: 0; margin: 0; padding: 0; }
+.place-group + .place-group { margin-top: var(--s3); }
+.place-group legend { padding: 0; margin-bottom: var(--s1); }
+.mine-letter { display: flex; align-items: center; justify-content: center; font-family: var(--serif); font-size: 22px; color: var(--ink-72); }
