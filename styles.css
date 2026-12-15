@@ -806,3 +806,28 @@ html.kb main { padding-bottom: var(--s3); }
 .panel[data-sec="research"] .acc-title .tag { background: var(--sky-wash); }
 .panel[data-sec="habits"] .acc-title .tag { background: var(--sage-wash); }
 .panel[data-sec="ingredients"] .acc-title .tag { background: var(--peach-wash); }
+
+/* ---------- More color (preview: html.more) ---------- */
+html.more.canvas, html.more.canvas body { background: linear-gradient(180deg, #D9E1E2 0, var(--canvas) 360px) no-repeat, var(--canvas); }
+html.more .date-caps .accent { background: var(--peach-wash); color: var(--ink); padding: 2px 6px; }
+html.more .panel.dark { background: #24405F; border-color: #24405F; }
+html.more #steps[aria-labelledby="tab-am"] .step { border-left: 3px solid var(--sky); padding-left: 12px; }
+html.more #steps[aria-labelledby="tab-pm"] .step { border-left: 3px solid var(--rose); padding-left: 12px; }
+html.more .step:has(input:checked) { background: var(--sage-wash); }
+html.more .progress { height: 4px; }
+html.more .progress > i { background: linear-gradient(90deg, var(--sky), var(--peach), var(--rose)); }
+html.more .option:hover { background: var(--peach-wash); }
+html.more .option[aria-pressed="true"] { background: var(--sage); color: var(--ink); }
+html.more .option[aria-pressed="true"] .tick { background: var(--ink); }
+html.more .fact { border-color: transparent; }
+html.more .fact:nth-child(4n+1) { background: var(--sky-wash); }
+html.more .fact:nth-child(4n+2) { background: var(--sage-wash); }
+html.more .fact:nth-child(4n+3) { background: var(--peach-wash); }
+html.more .fact:nth-child(4n+4) { background: var(--rose-wash); }
+html.more .fact .n { color: var(--ink); }
+html.more .bubble.me { background: var(--sky-wash); color: var(--ink); }
+html.more .bubble.nara { background: var(--peach-wash); border-color: transparent; }
+html.more .panel[data-sec="research"] .acc { border-left: 3px solid var(--sky); padding-left: 12px; }
+html.more .panel[data-sec="habits"] .acc { border-left: 3px solid var(--sage); padding-left: 12px; }
+html.more .panel[data-sec="ingredients"] .acc { border-left: 3px solid var(--peach); padding-left: 12px; }
+html.more .tabbar a[aria-current="page"] { color: var(--peach); }
