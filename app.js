@@ -2545,19 +2545,33 @@ const isPlus = () => Plus.active();
 
 /* ---- Themes: Plus members choose their accent. Free stays deep blue. One accent at a time. ----
    Golden yellow is left out on purpose: on eggshell it fails WCAG AA contrast for text. */
-const THEMES = { plum: ['Plum', '#5B2A86'], blue: ['Deep blue', '#1F3A5F'], crimson: ['Crimson', '#9E1B32'] };
-const PLUS_DEFAULT_THEME = 'plum';
-const themeKey = () => (Plus.active() ? (THEMES[U.get('theme')] ? U.get('theme') : PLUS_DEFAULT_THEME) : 'blue');
+/* Everyone gets the full Himalayan dawn. Nara Plus adds three more palettes; styles.css holds
+   each palette's colors under html[data-palette]. sw = the swatch colors shown in the picker. */
+const THEMES = {
+  rhododendron: { name: 'Rhododendron', accent: '#9E1B32', sw: ['#E8C3CA', '#D06A86', '#E7A9B4', '#9AAC85'] },
+  prayer: { name: 'Prayer flags', accent: '#2F5D8C', sw: ['#93B3D9', '#DD8273', '#E9C56B', '#91B686'] },
+  dusk: { name: 'Dusk', accent: '#5B2A86', sw: ['#B4AFD6', '#CB8DAB', '#E6B3A6', '#A7B39C'] },
+  dawn: { name: 'Himalayan dawn', accent: '#1F3A5F', sw: ['#9DBBD6', '#D98C8C', '#E9B89C', '#A3B18A'] },
+};
+const OLD_THEMES = { plum: 'dusk', crimson: 'rhododendron', blue: 'dawn' }; // colors saved before palettes
+const PLUS_DEFAULT_THEME = 'rhododendron';
+const themeKey = () => {
+  if (!Plus.active()) return 'dawn';
+  const t = OLD_THEMES[U.get('theme')] || U.get('theme');
+  return THEMES[t] ? t : PLUS_DEFAULT_THEME;
+};
+const swatchBg = (c) => `linear-gradient(90deg, ${c.map((x, i) => `${x} ${i * 25}% ${(i + 1) * 25}%`).join(', ')})`;
 function applyTheme() {
-  const root = document.documentElement;
-  root.style.setProperty('--accent', THEMES[themeKey()][1]);
+  const root = document.documentElement, k = themeKey();
+  root.style.setProperty('--accent', THEMES[k].accent);
+  if (k === 'dawn') delete root.dataset.palette; else root.dataset.palette = k;
   root.classList.toggle('is-plus', Plus.active());
 }
 
 /* ---- Upgrade animation: the app icon rises and takes on the new color ---- */
 function playUpgrade() {
-  const from = THEMES.blue[1];
-  const to = THEMES[themeKey()][1];
+  const from = THEMES.dawn.accent;
+  const to = THEMES[themeKey()].accent;
   applyTheme(); // switches underneath while the overlay covers the screen
   const el = document.createElement('div');
   el.className = 'upgrade';
@@ -2569,7 +2583,7 @@ function playUpgrade() {
       <div class="up-icon" aria-hidden="true"><span class="up-ring"></span><span class="up-n">N</span><i class="up-line old"></i><i class="up-line new"></i></div>
       <p class="up-plus" aria-hidden="true">PLUS</p>
       <p class="up-title">Welcome to Nara Plus</p>
-      <p class="up-sub">Your new color is ${esc(THEMES[themeKey()][0].toLowerCase())}. Change it any time.</p>
+      <p class="up-sub">Your new look is ${esc(THEMES[themeKey()].name)}. Change it any time in Nara Plus.</p>
     </div>`;
   if (reduceMotion()) el.classList.add('quick');
   document.body.appendChild(el);
@@ -2601,7 +2615,7 @@ const PLUS_PERKS = [
   ['Unlimited routine analyses', 'Snap your products whenever your routine changes and see how they work together.'],
   ['Your products in your routine', 'Snap your bottles and they appear in your routine, ready to check off.'],
   ['Streak freeze', 'Miss a day, keep your streak. Two freezes every month, used automatically.'],
-  ['Your color', 'Plum, deep blue or crimson across the whole app.'],
+  ['Your palette', 'Rhododendron, Prayer flags or Dusk: new colors across the whole app.'],
 ];
 const PLUS_SOON = ['Product check', 'Ingredient conflict checker'];
 
@@ -2643,9 +2657,9 @@ function viewPlus(sub) {
         <p class="small mt2">${testing ? 'Unlocked on this device for testing.' : `${plan}${date ? ` · ${s.will_renew === false ? 'ends' : 'renews'} ${date}` : ''}`}</p>
       </section>
       <section class="panel">
-        <div class="panel-head"><h2>Your color</h2></div>
-        <div class="swatches" role="radiogroup" aria-label="App color">
-          ${Object.entries(THEMES).map(([k, [name, hex]]) => `<button class="swatch" role="radio" aria-checked="${themeKey() === k}" data-theme="${k}" style="--sw:${hex}"><i></i><span>${name}</span></button>`).join('')}
+        <div class="panel-head"><h2>Your palette</h2></div>
+        <div class="swatches" role="radiogroup" aria-label="App palette">
+          ${Object.entries(THEMES).map(([k, t]) => `<button class="swatch" role="radio" aria-checked="${themeKey() === k}" data-theme="${k}" style="--sw:${swatchBg(t.sw)};--sa:${t.accent}"><i></i><span>${t.name}</span></button>`).join('')}
         </div>
       </section>
       <section class="panel">
@@ -2659,7 +2673,7 @@ function viewPlus(sub) {
     $$('.swatch').forEach((b) => b.addEventListener('click', () => {
       U.set('theme', b.dataset.theme); applyTheme();
       $$('.swatch').forEach((x) => x.setAttribute('aria-checked', String(x === b)));
-      toast(`${THEMES[b.dataset.theme][0]} it is.`);
+      toast(`${THEMES[b.dataset.theme].name} it is.`);
     }));
     return;
   }

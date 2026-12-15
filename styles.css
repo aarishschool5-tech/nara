@@ -13,6 +13,9 @@
   --rose: #D98C8C;  --rose-wash: #E6BDB4;
   --peach: #E9B89C; --peach-wash: #EDD2BC;
   --sage: #A3B18A;  --sage-wash: #CACFB2;
+  --dawn-top: #C3D5E2; --dawn-mid: #DCDAD6; --dawn-bot: #EFCBB3;
+  --canvas-top: #D9E1E2; --dark-panel: #24405F; --photo-dot: #A9545A;
+  --ridge: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 60 400 222' preserveAspectRatio='none'%3E%3Cpath fill='%23DDBBAE' d='M0 205 L28 188 L52 196 L80 168 L98 176 L122 146 L138 154 L160 118 L176 128 L200 66 L213 84 L226 76 L246 112 L262 106 L284 136 L304 128 L330 156 L352 148 L378 172 L400 166 L400 300 L0 300 Z'/%3E%3Cpath fill='%23CFA79C' d='M200 66 L213 84 L208 104 L214 126 L201 148 L196 118 L199 96 Z M226 76 L246 112 L238 124 L232 104 Z M160 118 L176 128 L171 146 L163 138 Z M122 146 L138 154 L133 168 Z M284 136 L304 128 L298 146 Z'/%3E%3Cpath fill='%23F7EFE6' d='M200 66 L213 84 L208 88 L204 84 L200 91 L196 85 L191 89 L193 82 Z M226 76 L234 90 L230 92 L227 88 L223 92 L221 86 Z M160 118 L168 123 L164 127 L160 124 L156 128 L157 123 Z'/%3E%3Cpath fill='%23C9958F' d='M0 236 L24 222 L50 228 L78 204 L100 214 L126 192 L146 206 L170 194 L192 210 L218 188 L242 204 L268 186 L292 200 L318 190 L344 210 L372 198 L400 214 L400 300 L0 300 Z'/%3E%3Cpath fill='%23F0EAD6' d='M0 268 L36 254 L72 262 L110 244 L148 258 L186 248 L226 262 L262 246 L300 258 L340 250 L400 264 L400 300 L0 300 Z'/%3E%3C/svg%3E");
 
   --bg: #F0EAD6;
   --ink: #1C1C1C;
@@ -303,7 +306,7 @@ legend { padding: 0; }
 .cal .d.future { color: var(--ink-40); border-color: var(--ink-08); }
 .cal .d.done { background: var(--sage); color: var(--ink); border-color: var(--sage); }
 .cal .d.today { outline: 2px solid var(--accent); outline-offset: -2px; font-weight: 600; }
-.cal .d.photo::after { content: ''; position: absolute; bottom: 3px; left: 50%; width: 5px; height: 5px; margin-left: -2.5px; background: #A9545A; }
+.cal .d.photo::after { content: ''; position: absolute; bottom: 3px; left: 50%; width: 5px; height: 5px; margin-left: -2.5px; background: var(--photo-dot); }
 .cal .d.done.photo::after { background: var(--ink); }
 .legend { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); font-size: 12px; color: var(--ink-72); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
@@ -516,8 +519,8 @@ main.with-tabbar { padding-left: calc(var(--safe-left) + var(--s2)); padding-rig
   position: relative; margin: calc(-1 * var(--pad)) calc(-1 * var(--pad)) 0;
   padding: calc(var(--pad) + 8px) var(--pad) 96px;
   background:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 60 400 222' preserveAspectRatio='none'%3E%3Cpath fill='%23DDBBAE' d='M0 205 L28 188 L52 196 L80 168 L98 176 L122 146 L138 154 L160 118 L176 128 L200 66 L213 84 L226 76 L246 112 L262 106 L284 136 L304 128 L330 156 L352 148 L378 172 L400 166 L400 300 L0 300 Z'/%3E%3Cpath fill='%23CFA79C' d='M200 66 L213 84 L208 104 L214 126 L201 148 L196 118 L199 96 Z M226 76 L246 112 L238 124 L232 104 Z M160 118 L176 128 L171 146 L163 138 Z M122 146 L138 154 L133 168 Z M284 136 L304 128 L298 146 Z'/%3E%3Cpath fill='%23F7EFE6' d='M200 66 L213 84 L208 88 L204 84 L200 91 L196 85 L191 89 L193 82 Z M226 76 L234 90 L230 92 L227 88 L223 92 L221 86 Z M160 118 L168 123 L164 127 L160 124 L156 128 L157 123 Z'/%3E%3Cpath fill='%23C9958F' d='M0 236 L24 222 L50 228 L78 204 L100 214 L126 192 L146 206 L170 194 L192 210 L218 188 L242 204 L268 186 L292 200 L318 190 L344 210 L372 198 L400 214 L400 300 L0 300 Z'/%3E%3Cpath fill='%23F0EAD6' d='M0 268 L36 254 L72 262 L110 244 L148 258 L186 248 L226 262 L262 246 L300 258 L340 250 L400 264 L400 300 L0 300 Z'/%3E%3C/svg%3E") bottom / 100% 104px no-repeat,
-    linear-gradient(180deg, #C3D5E2 0%, #DCDAD6 48%, #EFCBB3 100%);
+    var(--ridge) bottom / 100% 104px no-repeat,
+    linear-gradient(180deg, var(--dawn-top) 0%, var(--dawn-mid) 48%, var(--dawn-bot) 100%);
 }
 .streak .streak-num .best { color: var(--ink); opacity: 0.72; }
 .streak-grid.cal-only { grid-template-columns: 1fr; }
@@ -679,9 +682,9 @@ html.rot #app { height: 100%; }
 .legal { text-align: center; line-height: 1.6; }
 .legal a { color: inherit; }
 
-.swatches { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s1); }
+.swatches { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--s1); }
 .swatch { display: flex; flex-direction: column; align-items: center; gap: var(--s1); padding: var(--s2) var(--s1); border: 1px solid var(--ink-16); min-height: 96px; font-size: 13px; }
-.swatch i { width: 32px; height: 32px; background: var(--sw); display: block; }
+.swatch i { width: 100%; height: 40px; background: var(--sw); display: block; border-bottom: 6px solid var(--sa); }
 .swatch[aria-checked="true"] { border: 2px solid var(--ink); font-weight: 600; }
 
 .cal .d.frozen { background: repeating-linear-gradient(135deg, var(--ink-08) 0 3px, transparent 3px 6px); border-color: var(--ink-40); }
@@ -807,27 +810,50 @@ html.kb main { padding-bottom: var(--s3); }
 .panel[data-sec="habits"] .acc-title .tag { background: var(--sage-wash); }
 .panel[data-sec="ingredients"] .acc-title .tag { background: var(--peach-wash); }
 
-/* ---------- Nara Plus: the full dawn (more color) ---------- */
-html.is-plus.canvas, html.is-plus.canvas body { background: linear-gradient(180deg, #D9E1E2 0, var(--canvas) 360px) no-repeat, var(--canvas); }
-html.is-plus .date-caps .accent { background: var(--peach-wash); color: var(--ink); padding: 2px 6px; }
-html.is-plus .panel.dark { background: #24405F; border-color: #24405F; }
-html.is-plus #steps[aria-labelledby="tab-am"] .step { border-left: 3px solid var(--sky); padding-left: 12px; }
-html.is-plus #steps[aria-labelledby="tab-pm"] .step { border-left: 3px solid var(--rose); padding-left: 12px; }
-html.is-plus .step:has(input:checked) { background: var(--sage-wash); }
-html.is-plus .progress { height: 4px; }
-html.is-plus .progress > i { background: linear-gradient(90deg, var(--sky), var(--peach), var(--rose)); }
-html.is-plus .option:hover { background: var(--peach-wash); }
-html.is-plus .option[aria-pressed="true"] { background: var(--sage); color: var(--ink); }
-html.is-plus .option[aria-pressed="true"] .tick { background: var(--ink); }
-html.is-plus .fact { border-color: transparent; }
-html.is-plus .fact:nth-child(4n+1) { background: var(--sky-wash); }
-html.is-plus .fact:nth-child(4n+2) { background: var(--sage-wash); }
-html.is-plus .fact:nth-child(4n+3) { background: var(--peach-wash); }
-html.is-plus .fact:nth-child(4n+4) { background: var(--rose-wash); }
-html.is-plus .fact .n { color: var(--ink); }
-html.is-plus .bubble.me { background: var(--sky-wash); color: var(--ink); }
-html.is-plus .bubble.nara { background: var(--peach-wash); border-color: transparent; }
-html.is-plus .panel[data-sec="research"] .acc { border-left: 3px solid var(--sky); padding-left: 12px; }
-html.is-plus .panel[data-sec="habits"] .acc { border-left: 3px solid var(--sage); padding-left: 12px; }
-html.is-plus .panel[data-sec="ingredients"] .acc { border-left: 3px solid var(--peach); padding-left: 12px; }
-html.is-plus .tabbar a[aria-current="page"] { color: var(--peach); }
+/* ---------- The full dawn: color across the app, for everyone ---------- */
+html.canvas, html.canvas body { background: linear-gradient(180deg, var(--canvas-top) 0, var(--canvas) 360px) no-repeat, var(--canvas); }
+.date-caps .accent { background: var(--peach-wash); color: var(--ink); padding: 2px 6px; }
+.panel.dark { background: var(--dark-panel); border-color: var(--dark-panel); }
+#steps[aria-labelledby="tab-am"] .step { border-left: 3px solid var(--sky); padding-left: 12px; }
+#steps[aria-labelledby="tab-pm"] .step { border-left: 3px solid var(--rose); padding-left: 12px; }
+.step:has(input:checked) { background: var(--sage-wash); }
+.progress { height: 4px; }
+.progress > i { background: linear-gradient(90deg, var(--sky), var(--peach), var(--rose)); }
+.option:hover { background: var(--peach-wash); }
+.option[aria-pressed="true"] { background: var(--sage); color: var(--ink); }
+.option[aria-pressed="true"] .tick { background: var(--ink); }
+.fact { border-color: transparent; }
+.fact:nth-child(4n+1) { background: var(--sky-wash); }
+.fact:nth-child(4n+2) { background: var(--sage-wash); }
+.fact:nth-child(4n+3) { background: var(--peach-wash); }
+.fact:nth-child(4n+4) { background: var(--rose-wash); }
+.fact .n { color: var(--ink); }
+.bubble.me { background: var(--sky-wash); color: var(--ink); }
+.bubble.nara { background: var(--peach-wash); border-color: transparent; }
+.panel[data-sec="research"] .acc { border-left: 3px solid var(--sky); padding-left: 12px; }
+.panel[data-sec="habits"] .acc { border-left: 3px solid var(--sage); padding-left: 12px; }
+.panel[data-sec="ingredients"] .acc { border-left: 3px solid var(--peach); padding-left: 12px; }
+.tabbar a[aria-current="page"] { color: var(--peach); }
+
+/* ---------- Nara Plus palettes (html[data-palette]); Himalayan dawn above is the default ---------- */
+html[data-palette="dusk"] { /* Dusk */
+  --sky: #B4AFD6; --sky-wash: #D2CCD6; --rose: #CB8DAB; --rose-wash: #DEBCC0;
+  --peach: #E6B3A6; --peach-wash: #EBCEBE; --sage: #A7B39C; --sage-wash: #CCCEB9;
+  --dawn-top: #CBC6E1; --dawn-mid: #E0D4DC; --dawn-bot: #ECC3BC;
+  --canvas-top: #CBC6E1; --dark-panel: #3B2453; --photo-dot: #8E3E6E;
+  --ridge: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 60 400 222' preserveAspectRatio='none'%3E%3Cpath fill='%23CDB6CB' d='M0 205 L28 188 L52 196 L80 168 L98 176 L122 146 L138 154 L160 118 L176 128 L200 66 L213 84 L226 76 L246 112 L262 106 L284 136 L304 128 L330 156 L352 148 L378 172 L400 166 L400 300 L0 300 Z'/%3E%3Cpath fill='%23BDA2BC' d='M200 66 L213 84 L208 104 L214 126 L201 148 L196 118 L199 96 Z M226 76 L246 112 L238 124 L232 104 Z M160 118 L176 128 L171 146 L163 138 Z M122 146 L138 154 L133 168 Z M284 136 L304 128 L298 146 Z'/%3E%3Cpath fill='%23F6EFEE' d='M200 66 L213 84 L208 88 L204 84 L200 91 L196 85 L191 89 L193 82 Z M226 76 L234 90 L230 92 L227 88 L223 92 L221 86 Z M160 118 L168 123 L164 127 L160 124 L156 128 L157 123 Z'/%3E%3Cpath fill='%23AE8DAA' d='M0 236 L24 222 L50 228 L78 204 L100 214 L126 192 L146 206 L170 194 L192 210 L218 188 L242 204 L268 186 L292 200 L318 190 L344 210 L372 198 L400 214 L400 300 L0 300 Z'/%3E%3Cpath fill='%23F0EAD6' d='M0 268 L36 254 L72 262 L110 244 L148 258 L186 248 L226 262 L262 246 L300 258 L340 250 L400 264 L400 300 L0 300 Z'/%3E%3C/svg%3E");
+}
+html[data-palette="rhododendron"] { /* Rhododendron */
+  --sky: #E8C3CA; --sky-wash: #ECD6D0; --rose: #D06A86; --rose-wash: #E0AAAE;
+  --peach: #E7A9B4; --peach-wash: #ECCAC5; --sage: #9AAC85; --sage-wash: #C5CBAE;
+  --dawn-top: #EBD3D6; --dawn-mid: #EBD9D0; --dawn-bot: #E8B3BB;
+  --canvas-top: #EBD3D6; --dark-panel: #4E1A2A; --photo-dot: #9E1B32;
+  --ridge: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 60 400 222' preserveAspectRatio='none'%3E%3Cpath fill='%23D8AEB4' d='M0 205 L28 188 L52 196 L80 168 L98 176 L122 146 L138 154 L160 118 L176 128 L200 66 L213 84 L226 76 L246 112 L262 106 L284 136 L304 128 L330 156 L352 148 L378 172 L400 166 L400 300 L0 300 Z'/%3E%3Cpath fill='%23C899A1' d='M200 66 L213 84 L208 104 L214 126 L201 148 L196 118 L199 96 Z M226 76 L246 112 L238 124 L232 104 Z M160 118 L176 128 L171 146 L163 138 Z M122 146 L138 154 L133 168 Z M284 136 L304 128 L298 146 Z'/%3E%3Cpath fill='%23FAF1EE' d='M200 66 L213 84 L208 88 L204 84 L200 91 L196 85 L191 89 L193 82 Z M226 76 L234 90 L230 92 L227 88 L223 92 L221 86 Z M160 118 L168 123 L164 127 L160 124 L156 128 L157 123 Z'/%3E%3Cpath fill='%23BF7F8E' d='M0 236 L24 222 L50 228 L78 204 L100 214 L126 192 L146 206 L170 194 L192 210 L218 188 L242 204 L268 186 L292 200 L318 190 L344 210 L372 198 L400 214 L400 300 L0 300 Z'/%3E%3Cpath fill='%23F0EAD6' d='M0 268 L36 254 L72 262 L110 244 L148 258 L186 248 L226 262 L262 246 L300 258 L340 250 L400 264 L400 300 L0 300 Z'/%3E%3C/svg%3E");
+}
+html[data-palette="prayer"] { /* Prayer flags */
+  --sky: #93B3D9; --sky-wash: #C2CED8; --rose: #DD8273; --rose-wash: #E6B6A4;
+  --peach: #E9C56B; --peach-wash: #ECD8A0; --sage: #91B686; --sage-wash: #C0D0AE;
+  --dawn-top: #BDD0E5; --dawn-mid: #E6DFC6; --dawn-bot: #EDD18E;
+  --canvas-top: #BDD0E5; --dark-panel: #1F3F63; --photo-dot: #B5483B;
+  --ridge: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 60 400 222' preserveAspectRatio='none'%3E%3Cpath fill='%23AFC4B4' d='M0 205 L28 188 L52 196 L80 168 L98 176 L122 146 L138 154 L160 118 L176 128 L200 66 L213 84 L226 76 L246 112 L262 106 L284 136 L304 128 L330 156 L352 148 L378 172 L400 166 L400 300 L0 300 Z'/%3E%3Cpath fill='%239BB3A1' d='M200 66 L213 84 L208 104 L214 126 L201 148 L196 118 L199 96 Z M226 76 L246 112 L238 124 L232 104 Z M160 118 L176 128 L171 146 L163 138 Z M122 146 L138 154 L133 168 Z M284 136 L304 128 L298 146 Z'/%3E%3Cpath fill='%23F8F4E8' d='M200 66 L213 84 L208 88 L204 84 L200 91 L196 85 L191 89 L193 82 Z M226 76 L234 90 L230 92 L227 88 L223 92 L221 86 Z M160 118 L168 123 L164 127 L160 124 L156 128 L157 123 Z'/%3E%3Cpath fill='%2386A794' d='M0 236 L24 222 L50 228 L78 204 L100 214 L126 192 L146 206 L170 194 L192 210 L218 188 L242 204 L268 186 L292 200 L318 190 L344 210 L372 198 L400 214 L400 300 L0 300 Z'/%3E%3Cpath fill='%23F0EAD6' d='M0 268 L36 254 L72 262 L110 244 L148 258 L186 248 L226 262 L262 246 L300 258 L340 250 L400 264 L400 300 L0 300 Z'/%3E%3C/svg%3E");
+}
