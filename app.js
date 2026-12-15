@@ -1729,7 +1729,7 @@ function viewLearn(section) {
     <nav class="seg" aria-label="Learn sections">
       ${LEARN_TABS.map(([k, l]) => `<a href="#/learn/${k}" ${k === sec ? 'aria-current="page"' : ''}>${l}</a>`).join('')}
     </nav>
-    <section class="panel">${body}</section>
+    <section class="panel" data-sec="${sec}">${body}</section>
     <p class="fine">General education, not medical advice. Reviewed ${esc(L.reviewed)}.</p>`, { tabbar: 'learn' });
   $$('.seg a').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); go(a.getAttribute('href'), true); }));
 }

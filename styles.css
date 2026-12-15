@@ -1,11 +1,18 @@
 /* ==========================================================================
    NARA — from naram: soft, smooth.
-   Palette is strict: eggshell, washed black, and ONE accent (swap it here).
-   Allowed accents: #1F3A5F deep blue (default) · #D4A017 golden yellow ·
-                    #9E1B32 crimson red · #5B2A86 purple
+   Himalayan dawn: eggshell ground, washed-black ink, one accent for actions and
+   focus (deep blue; Nara Plus swaps it), and four dawn colors that each mean one thing:
+     sky   = morning          rose  = evening
+     peach = your streak      sage  = done (completed days, checked steps)
+   Text on every color stays washed black, so contrast stays above WCAG AA.
    ========================================================================== */
 :root {
   --accent: #1F3A5F;
+
+  --sky: #9DBBD6;   --sky-wash: #C9D6DD;
+  --rose: #D98C8C;  --rose-wash: #E6BDB4;
+  --peach: #E9B89C; --peach-wash: #EDD2BC;
+  --sage: #A3B18A;  --sage-wash: #CACFB2;
 
   --bg: #F0EAD6;
   --ink: #1C1C1C;
@@ -294,16 +301,16 @@ legend { padding: 0; }
 }
 .cal .d.empty { border-color: transparent; }
 .cal .d.future { color: var(--ink-40); border-color: var(--ink-08); }
-.cal .d.done { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.cal .d.done { background: var(--sage); color: var(--ink); border-color: var(--sage); }
 .cal .d.today { outline: 2px solid var(--accent); outline-offset: -2px; font-weight: 600; }
-.cal .d.photo::after { content: ''; position: absolute; bottom: 3px; left: 50%; width: 4px; height: 4px; margin-left: -2px; background: var(--accent); }
-.cal .d.done.photo::after { background: var(--bg); }
+.cal .d.photo::after { content: ''; position: absolute; bottom: 3px; left: 50%; width: 5px; height: 5px; margin-left: -2.5px; background: #A9545A; }
+.cal .d.done.photo::after { background: var(--ink); }
 .legend { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); font-size: 12px; color: var(--ink-72); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend i { width: 10px; height: 10px; border: 1px solid var(--ink-16); display: inline-block; }
-.legend i.done { background: var(--ink); border-color: var(--ink); }
+.legend i.done { background: var(--sage); border-color: var(--sage); }
 .legend i.today { border: 2px solid var(--accent); }
-.legend i.dot { width: 4px; height: 4px; background: var(--accent); border: 0; }
+.legend i.dot { width: 5px; height: 5px; background: #A9545A; border: 0; }
 @media (min-width: 600px) and (min-height: 521px) {
   .streak-grid { grid-template-columns: 200px 1fr; gap: var(--s5); }
   .streak-num { display: block; }
@@ -317,6 +324,8 @@ legend { padding: 0; }
 }
 .tab + .tab { border-left: var(--line); }
 .tab[aria-selected="true"] { background: var(--ink); color: var(--bg); }
+.tab[data-t="am"][aria-selected="true"] { background: var(--sky); color: var(--ink); }
+.tab[data-t="pm"][aria-selected="true"] { background: var(--rose); color: var(--ink); }
 
 /* Routine */
 .steps { list-style: none; margin: 0; padding: 0; border-top: var(--line); }
@@ -330,8 +339,8 @@ legend { padding: 0; }
 .step .why { font-size: 14px; color: var(--ink-72); margin-top: 2px; }
 .step .prod { font-size: 12px; letter-spacing: 0.06em; margin-top: var(--s1); color: var(--ink); }
 .step .prod::before { content: '→ '; color: var(--accent); }
-.step input:checked + .box { background: var(--ink); }
-.step input:checked + .box::after { opacity: 1; transform: rotate(45deg) scale(1); }
+.step input:checked + .box { background: var(--sage); border-color: var(--ink); }
+.step input:checked + .box::after { opacity: 1; transform: rotate(45deg) scale(1); border-color: var(--ink); }
 .step input:checked ~ .txt .name { opacity: 0.55; text-decoration: line-through; text-decoration-thickness: 1px; }
 .step input:checked + .box { animation: pop var(--t-med) var(--ease); }
 @keyframes pop { 0% { transform: scale(1); } 40% { transform: scale(0.86); } 100% { transform: scale(1); } }
@@ -402,7 +411,7 @@ select.input { background-image: linear-gradient(45deg, transparent 50%, var(--i
 }
 .tabbar a svg { width: 22px; height: 22px; }
 .tabbar a[aria-current="page"] { color: var(--bg); }
-.tabbar a[aria-current="page"]::before { content: ''; position: absolute; top: 0; left: 28%; right: 28%; height: 2px; background: var(--bg); }
+.tabbar a[aria-current="page"]::before { content: ''; position: absolute; top: 0; left: 28%; right: 28%; height: 3px; background: var(--peach); }
 .tabbar a:focus-visible { outline: 2px solid var(--bg); outline-offset: -6px; }
 
 /* ---------- Toast ---------- */
@@ -443,6 +452,9 @@ select.input { background-image: linear-gradient(45deg, transparent 50%, var(--i
 }
 .seg a + a { border-left: var(--line); }
 .seg a[aria-current="page"] { background: var(--ink); color: var(--bg); }
+.seg a[href$="/research"][aria-current="page"] { background: var(--sky); color: var(--ink); }
+.seg a[href$="/habits"][aria-current="page"] { background: var(--sage); color: var(--ink); }
+.seg a[href$="/ingredients"][aria-current="page"] { background: var(--peach); color: var(--ink); }
 .accs { border-top: var(--line); }
 .acc { border-bottom: var(--hair); }
 .acc summary {
@@ -498,13 +510,25 @@ main.with-tabbar { padding-left: calc(var(--safe-left) + var(--s2)); padding-rig
 .routine-status { margin-top: var(--s2); padding-top: var(--s2); border-top: var(--hair); font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
 
 /* Streak panel: room to breathe, number beside the calendar on wider screens */
-.streak { padding: 20px; }
-@media (min-width: 600px) and (min-height: 521px) { .streak { padding: var(--s4); } }
+.streak { --pad: 20px; padding: var(--pad); }
+@media (min-width: 600px) and (min-height: 521px) { .streak { --pad: var(--s4); } }
+.streak .streak-num {
+  position: relative; margin: calc(-1 * var(--pad)) calc(-1 * var(--pad)) 0;
+  padding: calc(var(--pad) + 8px) var(--pad) 96px;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 60 400 222' preserveAspectRatio='none'%3E%3Cpath fill='%23DDBBAE' d='M0 205 L28 188 L52 196 L80 168 L98 176 L122 146 L138 154 L160 118 L176 128 L200 66 L213 84 L226 76 L246 112 L262 106 L284 136 L304 128 L330 156 L352 148 L378 172 L400 166 L400 300 L0 300 Z'/%3E%3Cpath fill='%23CFA79C' d='M200 66 L213 84 L208 104 L214 126 L201 148 L196 118 L199 96 Z M226 76 L246 112 L238 124 L232 104 Z M160 118 L176 128 L171 146 L163 138 Z M122 146 L138 154 L133 168 Z M284 136 L304 128 L298 146 Z'/%3E%3Cpath fill='%23F7EFE6' d='M200 66 L213 84 L208 88 L204 84 L200 91 L196 85 L191 89 L193 82 Z M226 76 L234 90 L230 92 L227 88 L223 92 L221 86 Z M160 118 L168 123 L164 127 L160 124 L156 128 L157 123 Z'/%3E%3Cpath fill='%23C9958F' d='M0 236 L24 222 L50 228 L78 204 L100 214 L126 192 L146 206 L170 194 L192 210 L218 188 L242 204 L268 186 L292 200 L318 190 L344 210 L372 198 L400 214 L400 300 L0 300 Z'/%3E%3Cpath fill='%23F0EAD6' d='M0 268 L36 254 L72 262 L110 244 L148 258 L186 248 L226 262 L262 246 L300 258 L340 250 L400 264 L400 300 L0 300 Z'/%3E%3C/svg%3E") bottom / 100% 104px no-repeat,
+    linear-gradient(180deg, #C3D5E2 0%, #DCDAD6 48%, #EFCBB3 100%);
+}
+.streak .streak-num .best { color: var(--ink); opacity: 0.72; }
 .streak-grid.cal-only { grid-template-columns: 1fr; }
 
 /* Progress stats */
 .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--ink-16); border: 1px solid var(--ink-16); }
 .stat { background: var(--bg); padding: var(--s2) var(--s1); text-align: center; }
+.stat:nth-child(1) { background: var(--peach-wash); }
+.stat:nth-child(2) { background: var(--rose-wash); }
+.stat:nth-child(3) { background: var(--sage-wash); }
+.stat:nth-child(4) { background: var(--sky-wash); }
 .stat b { display: block; font-family: var(--serif); font-weight: 500; font-size: 30px; line-height: 1; }
 .stat span { display: block; margin-top: 6px; font-size: 9px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-72); }
 
@@ -777,3 +801,8 @@ html.kb main { padding-bottom: var(--s3); }
 .place-group + .place-group { margin-top: var(--s3); }
 .place-group legend { padding: 0; margin-bottom: var(--s1); }
 .mine-letter { display: flex; align-items: center; justify-content: center; font-family: var(--serif); font-size: 22px; color: var(--ink-72); }
+/* Learn: each section's tags carry its color */
+.panel[data-sec] .acc-title .tag { color: var(--ink); border-color: transparent; }
+.panel[data-sec="research"] .acc-title .tag { background: var(--sky-wash); }
+.panel[data-sec="habits"] .acc-title .tag { background: var(--sage-wash); }
+.panel[data-sec="ingredients"] .acc-title .tag { background: var(--peach-wash); }
