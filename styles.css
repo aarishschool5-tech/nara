@@ -777,3 +777,10 @@ html.kb main { padding-bottom: var(--s3); }
 .place-group + .place-group { margin-top: var(--s3); }
 .place-group legend { padding: 0; margin-bottom: var(--s1); }
 .mine-letter { display: flex; align-items: center; justify-content: center; font-family: var(--serif); font-size: 22px; color: var(--ink-72); }
+
+/* Sign in with Apple / Google */
+.social { display: grid; gap: var(--s1); margin-bottom: var(--s2); }
+.social-btn { gap: 10px; }
+.social-btn svg { width: 18px; height: 18px; flex: none; }
+.or-line { display: flex; align-items: center; gap: var(--s2); margin: var(--s2) 0 var(--s3); color: var(--ink-60, rgba(28,28,28,0.6)); font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; }
+.or-line::before, .or-line::after { content: ""; flex: 1; height: 1px; background: var(--ink-12, rgba(28,28,28,0.12)); }

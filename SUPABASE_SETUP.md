@@ -109,3 +109,54 @@ Both features call Claude, Anthropic's AI, through the `nara-ai` Edge Function. 
 If something goes wrong, the app shows the reason (for example "the ANTHROPIC_API_KEY secret is missing"), and **Edge Functions → nara-ai → Logs** has the details.
 
 **Limits** (set at the top of the function): free accounts get 1 routine analysis, ever. Plus gets 30 analyses and 300 Ask Nara messages a month.
+
+## Part 8 · Sign in with Google and Apple (about 30 min)
+
+Apple requires **Sign in with Apple** in the iPhone app whenever it offers Google sign-in, so set up both.
+Nothing changes in the app until you switch them on in `config.js` (step 4).
+
+### 1. Google
+1. Go to **console.cloud.google.com** and create a project named `Nara` (top bar → project picker → New project).
+2. **APIs & Services → OAuth consent screen** (Google Auth Platform → Branding):
+   - App name `Nara`, support email `naraskin.app@gmail.com`, app logo optional.
+   - Authorized domain: `supabase.co`. Developer contact: `naraskin.app@gmail.com`.
+   - Audience: **External**, then **Publish app** so anyone can sign in (not just test users).
+   - Scopes: only the defaults (`email`, `profile`, `openid`). No verification is needed for these.
+3. **APIs & Services → Credentials → Create credentials → OAuth client ID**:
+   - Application type **Web application**, name `Nara Supabase`.
+   - Authorized redirect URI: `https://gtncwponbeyvppolrhvi.supabase.co/auth/v1/callback`
+   - Create, and copy the **Client ID** and **Client secret**.
+4. In Supabase: **Authentication → Sign In / Providers → Google**: turn it on, paste the Client ID and
+   Client secret, and save. Never put the secret in `config.js` or the chat.
+
+### 2. Apple
+1. **developer.apple.com → Certificates, Identifiers & Profiles → Identifiers →** `com.aarishsharma.nara`:
+   tick **Sign in with Apple** (leave "Enable as a primary App ID"), and save.
+2. **Profiles:** delete the existing App Store profile for `com.aarishsharma.nara` (it was made before
+   Sign in with Apple was on). Codemagic makes a new one on the next build. If Codemagic shows a
+   profile under Teams → Code signing identities, delete that one too.
+3. **Keys → +**: name `Nara Sign in with Apple`, tick **Sign in with Apple** → Configure → primary App ID
+   `com.aarishsharma.nara` → Save → Continue → Register. **Download the .p8 file** (only possible once)
+   and note the **Key ID**.
+4. In Supabase: **Authentication → Sign In / Providers → Apple**: turn it on, put `com.aarishsharma.nara`
+   in **Client IDs**, and save. Leave the secret key field empty (the iPhone app signs in natively).
+5. **SQL Editor:** run `supabase/apple.sql`.
+6. **Edge Functions → Deploy a new function → Via Editor**, name `apple-auth`, paste
+   `supabase/functions/apple-auth/index.ts`, Deploy, then turn **Verify JWT** off in its Settings.
+7. **Edge Functions → Secrets:** add
+   - `APPLE_TEAM_ID` = your Team ID (`6A2M7892M6`)
+   - `APPLE_KEY_ID` = the Key ID from step 3
+   - `APPLE_PRIVATE_KEY` = the whole contents of the .p8 file, including the BEGIN and END lines
+
+### 3. Redirect URLs and account linking
+**Authentication → URL Configuration → Redirect URLs → Add URL**: `com.aarishsharma.nara://auth`
+(the website address is already there). Google sign-in in the iPhone app returns through this link.
+
+Supabase links a Google or Apple sign-in to an existing Nara account with the same email automatically,
+so people who already signed up with email land in their own account.
+
+### 4. Switch them on
+In `config.js`: `SIGN_IN: { GOOGLE: true, APPLE: true }`. Push, then build the app in Codemagic.
+The website shows Continue with Google; the iPhone app shows Continue with Apple and Continue with Google.
+New Google or Apple users see a short "Finish setting up" screen (first name, date of birth for the 13+
+check, Terms) before the intro.

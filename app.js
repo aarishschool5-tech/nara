@@ -92,6 +92,9 @@ const SB = {
   async updatePassword(password) { return this.req('/auth/v1/user', { method: 'PUT', token: await this.token(), body: { password } }); },
   async signOut() { try { await this.req('/auth/v1/logout', { token: await this.token() }); } catch {} LS.del('auth'); },
   async deleteAccount() { return this.req('/rest/v1/rpc/delete_user', { token: await this.token(), body: {} }); },
+  oauthUrl(provider, redirect) { return `${this.url}/auth/v1/authorize?provider=${provider}&redirect_to=${encodeURIComponent(redirect)}`; },
+  idToken(provider, id_token, nonce) { return this.req('/auth/v1/token', { query: '?grant_type=id_token', body: { provider, id_token, nonce } }); },
+  async updateUser(data) { return this.req('/auth/v1/user', { method: 'PUT', token: await this.token(), body: { data } }); },
 };
 
 function authMessage(e) {
@@ -104,15 +107,91 @@ function authMessage(e) {
   return m || 'Something went wrong. Please try again.';
 }
 
+/* ---------- Sign in with Google / Apple ----------
+   Website: Google sends the person back to this page with the session in the URL fragment, which
+   handleAuthRedirect() picks up. iPhone app: Google opens in a Safari sheet (Google blocks sign-in inside
+   apps) and returns through the app's own link, com.aarishsharma.nara://auth; Apple uses the native sheet
+   (Face ID) and signs in to Supabase with Apple's identity token. Each is off until switched on in config.js. */
+const APP_SCHEME = 'com.aarishsharma.nara';
+const Social = {
+  google: () => SB.on && !!CFG.SIGN_IN?.GOOGLE,
+  apple: () => SB.on && !!CFG.SIGN_IN?.APPLE && !!capPlugin('SignInWithApple'),
+  async signInGoogle() {
+    const Browser = capPlugin('Browser');
+    if (!Browser) { location.href = SB.oauthUrl('google', SB.redirectTo()); return; }
+    await Browser.open({ url: SB.oauthUrl('google', `${APP_SCHEME}://auth`), presentationStyle: 'popover' });
+  },
+  async signInApple() {
+    // Apple gets a hash of a one-time value; Supabase gets the value itself and checks they match.
+    const raw = toHex(crypto.getRandomValues(new Uint8Array(16)));
+    const hashed = toHex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw)));
+    const { response: r } = await capPlugin('SignInWithApple').authorize({ clientId: APP_SCHEME, redirectURI: SB.redirectTo(), scopes: 'email name', nonce: hashed });
+    const session = await SB.idToken('apple', r.identityToken, raw);
+    return { session, givenName: r.givenName || '', code: r.authorizationCode || '' };
+  },
+};
+// Apple requires apps that offer Sign in with Apple to revoke Apple's access when an account is deleted.
+// The apple-auth function keeps Apple's refresh token for that (never readable by the app).
+const AppleAuth = {
+  async store(code) { return SB.req('/functions/v1/apple-auth', { token: await SB.token(), body: { action: 'store', code } }); },
+  async revoke() { return SB.req('/functions/v1/apple-auth', { token: await SB.token(), body: { action: 'revoke' } }); },
+};
+async function finishSignIn(session, { givenName = '', appleCode = '' } = {}) {
+  SB.saveSession(session);
+  ensureLocalProfile(session.user, { givenName });
+  if (appleCode) await AppleAuth.store(appleCode).catch(() => {});
+  if (givenName && !session.user.user_metadata?.first_name) SB.updateUser({ first_name: givenName }).catch(() => {});
+  await Sync.pull(); Sync._started = session.user.id;
+  go(me()?.needsSetup ? '#/finish' : (U.get('introSeen') ? '#/home' : '#/intro'), true);
+}
+function socialBlock() {
+  const a = Social.apple(), g = Social.google();
+  if (!a && !g) return '';
+  return `<div class="social">
+      ${a ? `<button type="button" class="btn primary block social-btn" id="siApple">${ICON.apple}<span>Continue with Apple</span></button>` : ''}
+      ${g ? `<button type="button" class="btn block social-btn" id="siGoogle">${ICON.google}<span>Continue with Google</span></button>` : ''}
+    </div>
+    <p class="or-line" role="separator"><span>or with email</span></p>`;
+}
+function bindSocial() {
+  const err = $('#formErr');
+  const show = (msg) => { err.textContent = msg; err.hidden = false; };
+  const run = (btn, fn) => btn && btn.addEventListener('click', async () => {
+    btn.disabled = true; err.hidden = true;
+    try { await fn(); }
+    catch (e) { if (!/1001|cancel/i.test(e?.message || '')) show(authMessage(e)); } // 1001: the person closed Apple's sheet
+    finally { btn.disabled = false; }
+  });
+  run($('#siApple'), async () => { const r = await Social.signInApple(); await finishSignIn(r.session, { givenName: r.givenName, appleCode: r.code }); });
+  run($('#siGoogle'), () => Social.signInGoogle());
+}
+// iPhone app: Google sign-in comes back through the app's link.
+function listenForAppLinks() {
+  const App = capPlugin('App');
+  if (!App) return;
+  App.addListener('appUrlOpen', ({ url }) => {
+    if (!String(url).startsWith(`${APP_SCHEME}://auth`)) return;
+    capPlugin('Browser')?.close().catch(() => {});
+    const u = String(url);
+    handleAuthRedirect(new URLSearchParams(u.includes('#') ? u.split('#')[1] : (u.split('?')[1] || '')));
+  });
+}
+
 /* Local profile for a Supabase user (goals, date of birth etc. stay on the device). */
-function ensureLocalProfile(user) {
+function ensureLocalProfile(user, { givenName = '' } = {}) {
   const all = accounts();
   const email = String(user.email || '').toLowerCase();
   const pending = LS.get(`pending:${email}`);
   const cur = all[user.id] || {};
+  const meta = user.user_metadata || {};
+  // Email sign-ups confirm their age on the sign-up form. Google and Apple sign-ups confirm it on the
+  // "finish setting up" screen (#/finish), which stores age_confirmed_13 on the account.
+  const ageConfirmed13 = !!(meta.age_confirmed_13 || pending || cur.ageConfirmed13);
+  const nameGuess = meta.first_name || givenName || meta.given_name || String(meta.full_name || meta.name || '').trim().split(/\s+/)[0] || '';
   all[user.id] = {
-    id: user.id, email, remote: true, ageConfirmed13: true,
-    firstName: pending?.firstName || cur.firstName || user.user_metadata?.first_name || 'there',
+    id: user.id, email, remote: true, ageConfirmed13, needsSetup: !ageConfirmed13,
+    nameGuess: nameGuess || cur.nameGuess || '',
+    firstName: pending?.firstName || cur.firstName || meta.first_name || nameGuess || 'there',
     dob: pending?.dob || cur.dob || null,
     goals: pending?.goals || cur.goals || [],
     createdAt: cur.createdAt || user.created_at || new Date().toISOString(),
@@ -712,6 +791,9 @@ function toggleStep(id, on) {
    UI helpers
    ========================================================================== */
 const ICON = {
+  apple: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>',
+  // Google's sign-in button must use its standard four-color logo (Google branding rules).
+  google: '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.611 20.083H42V20H24v8h11.303c-1.649 4.657-6.08 8-11.303 8-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 12.955 4 4 12.955 4 24s8.955 20 20 20 20-8.955 20-20c0-1.341-.138-2.65-.389-3.917z"/><path fill="#FF3D00" d="M6.306 14.691l6.571 4.819C14.655 15.108 18.961 12 24 12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 16.318 4 9.656 8.337 6.306 14.691z"/><path fill="#4CAF50" d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-6.19-5.238A11.91 11.91 0 0 1 24 36c-5.202 0-9.619-3.317-11.283-7.946l-6.522 5.025C9.505 39.556 16.227 44 24 44z"/><path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303a12.04 12.04 0 0 1-4.087 5.571l.003-.002 6.19 5.238C36.971 39.205 44 34 44 24c0-1.341-.138-2.65-.389-3.917z"/></svg>',
   back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
   next: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9.5 21v-6h5v6"/></svg>',
@@ -816,6 +898,7 @@ function viewSignup() {
     </header>
     <form id="f" class="mt4" novalidate>
       <div id="formErr" class="form-error" role="alert" hidden></div>
+      ${socialBlock()}
       <label class="field"><span class="label">First name</span>
         <input class="input" name="firstName" autocomplete="given-name" required maxlength="40" value="${esc(d.firstName)}"></label>
       <label class="field"><span class="label">Email</span>
@@ -842,6 +925,7 @@ function viewSignup() {
     </form>`);
 
   const f = $('#f');
+  bindSocial();
   const saveDraft = () => {
     signupDraft = {
       firstName: f.firstName.value, email: f.email.value, dob: f.dob.value, agree: f.agree.checked,
@@ -938,9 +1022,9 @@ function viewReset() {
 
 /* ---- Supabase email links land here: #access_token=...&type=signup|recovery|magiclink ---- */
 let authFlash = '';
-async function handleAuthRedirect() {
-  const params = new URLSearchParams(location.hash.slice(1));
-  history.replaceState(null, '', location.pathname + location.search + '#/'); // never leave tokens in the URL
+async function handleAuthRedirect(fromApp) {
+  const params = fromApp || new URLSearchParams(location.hash.slice(1));
+  if (!fromApp) history.replaceState(null, '', location.pathname + location.search + '#/'); // never leave tokens in the URL
   if (params.get('error_description') || params.get('error')) {
     const msg = 'That link has expired or was already used. Please log in, or request a new link.';
     if (isLoggedIn()) { toast(msg); return go('#/home', true); }
@@ -956,11 +1040,75 @@ async function handleAuthRedirect() {
     await Sync.pull(); Sync._started = user.id;
     if (params.get('type') === 'recovery') return go('#/reset', true);
     if (params.get('type') === 'signup') toast('Email confirmed. Welcome to Nara.');
-    go(U.get('introSeen') ? '#/home' : '#/intro', true);
+    go(me()?.needsSetup ? '#/finish' : (U.get('introSeen') ? '#/home' : '#/intro'), true);
   } catch (e) {
     authFlash = authMessage(e);
     go('#/login', true);
   }
+}
+
+/* ---- Finish setting up (first Google or Apple sign-in) ---- */
+function viewFinish() {
+  const p = me() || {};
+  render(`
+    <div class="topbar"><span style="width:44px"></span><span class="wordmark sm" aria-hidden="true">NARA</span><span style="width:44px"></span></div>
+    <header class="stack-sm">
+      <p class="label">One more step</p>
+      <h1 class="h1">Finish setting up</h1>
+    </header>
+    <form id="f" class="mt4" novalidate>
+      <div id="formErr" class="form-error" role="alert" hidden></div>
+      <label class="field"><span class="label">First name</span>
+        <input class="input" name="firstName" autocomplete="given-name" required maxlength="40" value="${esc(p.nameGuess || '')}"></label>
+      <label class="field"><span class="label">Date of birth</span>
+        <input class="input" name="dob" type="date" required max="${todayKey()}" aria-describedby="dobHint">
+        <p class="hint" id="dobHint">Used only to confirm you are 13 or older.</p></label>
+      <fieldset class="field">
+        <legend class="label">Skin goals <span style="text-transform:none;letter-spacing:0;font-weight:400">(optional)</span></legend>
+        <div class="chips mt1">
+          ${GOALS.map((g) => `<label class="chip"><input type="checkbox" name="goals" value="${esc(g)}"><span>${g}</span></label>`).join('')}
+        </div>
+      </fieldset>
+      <label class="check mt3">
+        <input type="checkbox" name="agree" required><span class="box" aria-hidden="true"></span>
+        <span>I agree to the <a href="#/privacy">Terms and Privacy Notice</a>.</span>
+      </label>
+      <button class="btn primary block mt3" type="submit">Continue</button>
+      <p class="center mt2 small">Signed in as ${esc(p.email || '')}. <button type="button" class="link-btn underline" id="notMe">Not you?</button></p>
+    </form>`);
+  const f = $('#f');
+  const err = $('#formErr');
+  const fail = (msg, field) => { err.textContent = msg; err.hidden = false; if (field) { f[field].setAttribute('aria-invalid', 'true'); f[field].focus(); } };
+  $('#notMe').addEventListener('click', logout);
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $$('[aria-invalid]', f).forEach((x) => x.removeAttribute('aria-invalid'));
+    const firstName = f.firstName.value.trim();
+    const dob = f.dob.value;
+    if (!firstName) return fail('Please enter your first name.', 'firstName');
+    if (!dob) return fail('Please enter your date of birth.', 'dob');
+    const age = ageFrom(dob);
+    if (isNaN(age) || age > 120 || new Date(dob) > new Date()) return fail('Please enter a valid date of birth.', 'dob');
+    if (!f.agree.checked) return fail('Please agree to the Terms and Privacy Notice to continue.', 'agree');
+    const btn = $('button[type=submit]', f); btn.disabled = true;
+    if (age < 13) {
+      // Nara is for 13 and up: remove the account that was just created rather than keep it.
+      try { if (CFG.SIGN_IN?.APPLE) await AppleAuth.revoke().catch(() => {}); await SB.deleteAccount(); } catch {}
+      await SB.signOut();
+      const all = accounts(); delete all[uid()]; LS.set('accounts', all); LS.del('session');
+      return render(`
+        <h1 class="h1">Sorry</h1>
+        <p class="lede mt3">You need to be 13 or older to use Nara. We didn't keep your account.</p>
+        <a class="btn block mt6" href="#/">Back</a>`);
+    }
+    try { await SB.updateUser({ first_name: firstName, age_confirmed_13: true }); }
+    catch (e2) { btn.disabled = false; return fail(authMessage(e2)); }
+    const all = accounts();
+    all[uid()] = { ...all[uid()], firstName, dob, ageConfirmed13: true, needsSetup: false, agreedAt: new Date().toISOString(),
+      goals: $$('input[name=goals]:checked', f).map((i) => i.value) };
+    LS.set('accounts', all);
+    go(U.get('introSeen') ? '#/home' : '#/intro', true);
+  });
 }
 
 /* ---- Log in ---- */
@@ -973,6 +1121,7 @@ function viewLogin() {
     </header>
     <form id="f" class="mt4" novalidate>
       <div id="formErr" class="form-error" role="alert" hidden></div>
+      ${socialBlock()}
       <label class="field"><span class="label">Email</span>
         <input class="input" name="email" type="email" autocomplete="email" inputmode="email" required></label>
       <label class="field"><span class="label">Password</span>
@@ -983,6 +1132,7 @@ function viewLogin() {
       <p class="center mt2 small">New to Nara? <a href="#/signup">Create an account</a></p>
     </form>`);
   const f = $('#f');
+  bindSocial();
   const err = $('#formErr');
   const show = (msg) => { err.textContent = msg; err.hidden = false; };
   if (authFlash) { show(authFlash); authFlash = ''; }
@@ -1028,7 +1178,7 @@ function viewPrivacy() {
       <h2>What we collect</h2>
       <ul>
         ${SB.on ? `
-        <li><b>Account (stored with Supabase, our sign-in provider):</b> your email, first name, a confirmation that you are 13 or older, and your password, which Supabase stores only as a one-way hash.</li>
+        <li><b>Account (stored with Supabase, our sign-in provider):</b> your email, first name, a confirmation that you are 13 or older, and your password, which Supabase stores only as a one-way hash. If you sign in with Google or Apple, we receive only your name and email from them (Apple can hide your real email), and for Apple a token used only to disconnect Apple if you delete your account.</li>
         <li><b>Reminders (only if you turn them on, stored with Supabase):</b> a push address for this device, your reminder times and your time zone. Reminder messages contain no personal or health information.</li>
         <li><b>Profile details on this device:</b> date of birth (only to confirm you are 13+) and optional skin goals.</li>` : `
         <li><b>Profile:</b> first name, email, a salted hash of your password (never the password itself), date of birth (only to confirm you are 13+), and optional skin goals.</li>`}
@@ -2884,7 +3034,7 @@ function viewSettings() {
       : 'Delete all Nara data on this device? This removes every account, answer, check-in and photo, and cannot be undone.')) return;
     if (remote) {
       clearTimeout(Sync._timer);
-      try { await Push.disable().catch(() => {}); await SB.deleteAccount(); }
+      try { await Push.disable().catch(() => {}); if (CFG.SIGN_IN?.APPLE) await AppleAuth.revoke().catch(() => {}); await SB.deleteAccount(); }
       catch (e) { toast(e instanceof TypeError ? "You're offline. Connect and try again to delete your account." : `Could not delete your account: ${e.message}`); return; }
     }
     Object.keys(localStorage).filter((k) => k.startsWith('nara:')).forEach((k) => localStorage.removeItem(k));
@@ -3168,6 +3318,8 @@ function route() {
   applyTheme();
 
   if (!logged && !PUBLIC.has(path)) return go('#/', true);
+  if (logged && me()?.needsSetup) return path === '/privacy' ? viewPrivacy() : viewFinish();
+  if (path === '/finish') return go('#/', true);
   if (logged && (path === '/' || path === '/signup' || path === '/login')) {
     return go(U.get('introSeen') ? '#/home' : '#/intro', true);
   }
@@ -3205,6 +3357,7 @@ function route() {
 }
 
 window.addEventListener('hashchange', route);
+listenForAppLinks();
 window.addEventListener('DOMContentLoaded', () => { if (isLoggedIn()) Plus.refresh({ force: true }); });
 // iPhone app: learn whether notifications are allowed before Settings or Routine draws the reminder switch.
 window.addEventListener('DOMContentLoaded', () => { if (Push.native()) Push.checkPerm(); });

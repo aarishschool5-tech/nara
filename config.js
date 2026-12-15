@@ -19,6 +19,10 @@ window.NARA_CONFIG = {
     PRICE_YEARLY_MONTHLY: '$3.33',
   },
 
+  // Sign in with Google and Sign in with Apple (Apple appears in the iPhone app only).
+  // Turn each on only after setting it up in Supabase: SUPABASE_SETUP.md, Part 8.
+  SIGN_IN: { GOOGLE: false, APPLE: false },
+
   // Demo mode and the "Unlock Plus on this device" switch in Settings.
   // MUST be false in the App Store build: Apple rejects apps that unlock paid features for free.
   DEV_TOOLS: false,
