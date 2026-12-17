@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.13.0';
+const APP_VERSION = '1.14.0';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -28,11 +28,33 @@ const LS = {
   del(k) { localStorage.removeItem('nara:' + k); },
 };
 const uid = () => LS.get('session');
+// Someone without an account takes the quiz as a guest; signing up moves it into their account.
+const GUEST = 'guest';
+const who = () => uid() || GUEST;
 const U = { // per-user keys: nara:u:<id>:<key>
-  get(k, d = null) { return LS.get(`u:${uid()}:${k}`, d); },
-  set(k, v) { LS.set(`u:${uid()}:${k}`, v); window.NaraSync?.touch(k); },
-  del(k) { LS.del(`u:${uid()}:${k}`); window.NaraSync?.touch(k); },
+  get(k, d = null) { return LS.get(`u:${who()}:${k}`, d); },
+  set(k, v) { LS.set(`u:${who()}:${k}`, v); window.NaraSync?.touch(k); },
+  del(k) { LS.del(`u:${who()}:${k}`); window.NaraSync?.touch(k); },
 };
+const guestKeys = () => {
+  const prefix = `nara:u:${GUEST}:`; const out = [];
+  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(prefix)) out.push(k.slice(prefix.length)); }
+  return out;
+};
+const guestResults = () => LS.get(`u:${GUEST}:results`);
+/* After sign-up or log-in: move a quiz taken before the account into it. An account that already
+   has results keeps its own. Returns true when guest results were moved in. */
+function adoptGuest() {
+  const keys = guestKeys();
+  if (!keys.length || !uid()) return false;
+  const moved = !!guestResults() && !U.get('results');
+  if (moved) {
+    for (const k of keys) if (k !== 'syncMeta') U.set(k, LS.get(`u:${GUEST}:${k}`));
+    U.set('introSeen', true);
+  }
+  for (const k of keys) LS.del(`u:${GUEST}:${k}`);
+  return moved;
+}
 const accounts = () => LS.get('accounts', {});
 const me = () => accounts()[uid()] || null;
 
@@ -513,7 +535,7 @@ const CORE_STEPS = ['am-cleanse', 'am-moisturize', 'am-spf'];
 const getAnswers = () => U.get('answers', {});
 /* The questions changed in 1.2.0: answers to the old set no longer line up, so they are cleared once. */
 function migrateQuiz() {
-  if (!uid() || U.get('quizVersion') === QUIZ_VERSION) return;
+  if (U.get('quizVersion') === QUIZ_VERSION) return;
   if (U.get('answers') || U.get('results')) { U.del('answers'); U.del('results'); U.del('q10'); U.del('quizPos'); }
   U.set('quizVersion', QUIZ_VERSION);
 }
@@ -787,7 +809,9 @@ function viewSplash() {
         <p class="subtitle">from naram — soft, smooth.</p>
       </div>
       <div class="actions">
-        <a class="btn primary block" href="#/signup">Create account</a>
+        ${guestResults()
+          ? '<a class="btn primary block" href="#/results">See my results</a>'
+          : `<a class="btn primary block" href="${Object.keys(getAnswers()).length ? `#/quiz/${firstUnanswered()}` : '#/intro'}">${Object.keys(getAnswers()).length ? 'Continue the skin quiz' : 'Find my skin type'}</a>`}
         <a class="btn block" href="#/login">Log in</a>
         ${privacyLine('mt1')}
       </div>
@@ -807,12 +831,15 @@ function ageFrom(dob) {
 }
 
 function viewSignup() {
+  const gr = guestResults();
+  if (!gr) return go(Object.keys(getAnswers()).length ? `#/quiz/${firstUnanswered()}` : '#/intro', true); // the quiz comes first
   const d = signupDraft;
   render(`
-    <div class="topbar"><a class="icon-btn" href="#/" aria-label="Back">${ICON.back}</a><span class="wordmark sm" aria-hidden="true">NARA</span><span style="width:44px"></span></div>
+    <div class="topbar"><a class="icon-btn" href="#/results" aria-label="Back">${ICON.back}</a><span class="wordmark sm" aria-hidden="true">NARA</span><span style="width:44px"></span></div>
     <header class="stack-sm">
-      <p class="subtitle">from naram — soft, smooth.</p>
-      <h1 class="h1">Create your account</h1>
+      <p class="label">Your skin type: ${esc(gr.label)}</p>
+      <h1 class="h1">Save your results</h1>
+      <p class="lede">Create a free account to keep your results and get a daily routine made for your skin.</p>
     </header>
     <form id="f" class="mt4" novalidate>
       <div id="formErr" class="form-error" role="alert" hidden></div>
@@ -887,6 +914,7 @@ function viewSignup() {
         if (!res.access_token) return viewCheckEmail(email); // email confirmation is switched on
         SB.saveSession(res);
         ensureLocalProfile(user);
+        adoptGuest();
       } else {
         const all = accounts();
         if (Object.values(all).some((a) => a.email === email)) { busy(false); return fail('An account with this email already exists on this device. Try logging in.', 'email'); }
@@ -897,10 +925,11 @@ function viewSignup() {
         all[id] = { id, firstName, email, salt, hash, ageConfirmed13: true, dob, goals, createdAt: new Date().toISOString(), agreedAt: new Date().toISOString() };
         LS.set('accounts', all);
         LS.set('session', id);
+        adoptGuest();
       }
     } catch (e2) { busy(false); return fail(authMessage(e2)); }
     signupDraft = { firstName: '', email: '', dob: '', goals: [], agree: false };
-    go('#/intro', true);
+    go(U.get('results') ? '#/nudge' : '#/intro', true);
   });
 }
 
@@ -954,9 +983,10 @@ async function handleAuthRedirect() {
     SB.saveSession({ access_token, refresh_token: params.get('refresh_token'), expires_at: Number(params.get('expires_at')) || 0, expires_in: Number(params.get('expires_in')) || 3600, user });
     ensureLocalProfile(user);
     await Sync.pull(); Sync._started = user.id;
+    const adopted = adoptGuest();
     if (params.get('type') === 'recovery') return go('#/reset', true);
     if (params.get('type') === 'signup') toast('Email confirmed. Welcome to Nara.');
-    go(U.get('introSeen') ? '#/home' : '#/intro', true);
+    go(adopted ? '#/nudge' : U.get('introSeen') ? '#/home' : '#/intro', true);
   } catch (e) {
     authFlash = authMessage(e);
     go('#/login', true);
@@ -1004,11 +1034,13 @@ function viewLogin() {
         ensureLocalProfile(s.user);
         await Sync.pull();
         Sync._started = s.user.id;
+        adoptGuest();
       } else {
         const acct = Object.values(accounts()).find((a) => a.email === email && a.hash);
         const ok = acct && (await hashPassword(f.password.value, acct.salt)) === acct.hash;
         if (!ok) throw Object.assign(new Error('Invalid login credentials'), { code: 'invalid_credentials' });
         LS.set('session', acct.id);
+        adoptGuest();
       }
     } catch (e2) {
       btn.disabled = false; show(authMessage(e2)); f.password.value = ''; f.password.focus(); return;
@@ -1019,7 +1051,7 @@ function viewLogin() {
 
 /* ---- Privacy notice ---- */
 function viewPrivacy() {
-  const back = uid() ? '#/settings' : '#/signup';
+  const back = uid() ? '#/settings' : guestResults() ? '#/signup' : '#/';
   render(`
     <div class="topbar"><a class="icon-btn" href="${back}" aria-label="Back" id="back">${ICON.back}</a><span class="label">Privacy Notice</span><span style="width:44px"></span></div>
     <article class="prose">
@@ -1115,10 +1147,10 @@ function viewChoice() {
     <section class="choice">
       <p class="label">Before we begin</p>
       <h1 class="display mt2">Twelve questions.<br>Two minutes.<br><span class="italic">A clearer picture.</span></h1>
-      <p class="lede mt3">Answer honestly, not how you wish things were. Your results are only as good as your answers. You can skip any question, and everything saves as you go.</p>
+      <p class="lede mt3">Answer honestly, not how you wish things were. Your results are only as good as your answers. ${uid() ? 'You can skip any question, and everything' : 'Everything'} saves as you go.</p>
       <div class="stack mt6">
         <a class="btn primary block" href="#/quiz/${firstUnanswered()}">${started ? 'Continue the quiz' : 'Begin the quiz'}</a>
-        <a class="btn block" href="#/home">Skip — explore Nara</a>
+        ${uid() ? '<a class="btn block" href="#/home">Skip — explore Nara</a>' : '<a class="btn block" href="#/">Not now</a>'}
       </div>
     </section>`);
 }
@@ -1130,7 +1162,7 @@ function quizHeader(n) {
     <div class="quiz-head">
       <a class="icon-btn" href="${back}" aria-label="Previous question">${ICON.back}</a>
       <span class="label" aria-hidden="true">${pad(n)} / ${TOTAL_Q}</span>
-      <button class="link-btn" id="skip">Skip</button>
+      ${uid() || n === TOTAL_Q ? '<button class="link-btn" id="skip">Skip</button>' : '<span style="width:44px"></span>'}
     </div>
     <div class="progress" role="progressbar" aria-label="Quiz progress" aria-valuemin="0" aria-valuemax="${TOTAL_Q}" aria-valuenow="${n}"><i style="width:${((n - 1) / TOTAL_Q) * 100}%"></i></div>`;
 }
@@ -1165,7 +1197,7 @@ function viewQuiz(n) {
       go(`#/quiz/${Math.min(target, TOTAL_Q)}`);
     }), reduceMotion() ? 0 : 320);
   }));
-  $('#skip').addEventListener('click', () => { toast('Saved. You can finish any time.'); go('#/home'); });
+  $('#skip')?.addEventListener('click', () => { toast('Saved. You can finish any time.'); go('#/home'); });
 }
 
 function viewConditions() {
@@ -1245,7 +1277,7 @@ function viewResults({ review = false } = {}) {
   const notes = conditionNotes(p);
   const habits = habitNotes();
   render(`
-    <div class="topbar"><a class="icon-btn" href="${review ? '#/profile' : '#/home'}" id="resBack" aria-label="Back">${ICON.back}</a><span class="wordmark sm" aria-hidden="true">NARA</span><span style="width:44px"></span></div>
+    <div class="topbar"><a class="icon-btn" href="${review ? '#/profile' : uid() ? '#/home' : '#/'}" id="resBack" aria-label="Back">${ICON.back}</a><span class="wordmark sm" aria-hidden="true">NARA</span><span style="width:44px"></span></div>
     <section class="reveal">
       <p class="label">Your skin type</p>
       <h1 class="result-type mt2">${esc(r.label)}</h1>
@@ -1281,11 +1313,15 @@ function viewResults({ review = false } = {}) {
     </section>` : ''}
 
     <div class="section">
-      <a class="btn primary block" href="#/home" id="toDash">Go to my dashboard</a>
+      ${uid()
+        ? '<a class="btn primary block" href="#/home" id="toDash">Go to my dashboard</a>'
+        : `<p class="lede">Next: a morning and evening routine built for ${esc(r.label.toLowerCase())} skin, with reminders and a streak to keep you on track.</p>
+      <a class="btn primary block mt3" href="#/signup">Continue</a>
+      <p class="center mt2 small">Already have an account? <a href="#/login">Log in</a></p>`}
     </div>`);
-  bindToDashboard();
+  if (uid()) bindToDashboard();
   if (review) $('#resBack').addEventListener('click', (e) => { e.preventDefault(); history.length > 1 ? history.back() : go('#/profile'); });
-  else $('#resBack').addEventListener('click', (e) => { if (nudgeMode()) { e.preventDefault(); go('#/nudge'); } });
+  else if (uid()) $('#resBack').addEventListener('click', (e) => { if (nudgeMode()) { e.preventDefault(); go('#/nudge'); } });
 }
 
 function bindToDashboard() {
@@ -3162,7 +3198,8 @@ window.NaraSync = Sync;
 /* ==========================================================================
    Router
    ========================================================================== */
-const PUBLIC = new Set(['/', '/signup', '/login', '/privacy']);
+const PUBLIC = new Set(['/', '/signup', '/login', '/privacy', '/intro', '/start', '/quiz', '/results']);
+const isPublic = (path) => PUBLIC.has(path) || /^\/quiz\/\d+$/.test(path);
 const isLoggedIn = () => !!(uid() && me() && (!SB.on || SB.session()));
 let routeToken = 0;
 
@@ -3174,14 +3211,14 @@ function route() {
   const path = (location.hash.replace(/^#/, '').split('?')[0] || '/').replace(/\/+$/, '') || '/';
   if (uid() && !isLoggedIn()) LS.del('session');
   const logged = isLoggedIn();
-  if (logged) migrateQuiz();
+  migrateQuiz();
   if (logged && SB.on && Sync._started !== uid()) {
     Sync._started = uid();
     Sync.pull().then((changed) => { if (changed && token === routeToken) route(); });
   }
   applyTheme();
 
-  if (!logged && !PUBLIC.has(path)) return go('#/', true);
+  if (!logged && !isPublic(path)) return go('#/', true);
   if (logged && (path === '/' || path === '/signup' || path === '/login')) {
     return go(U.get('introSeen') ? '#/home' : '#/intro', true);
   }
