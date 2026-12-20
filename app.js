@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.16.2';
+const APP_VERSION = '1.16.3';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -1350,7 +1350,7 @@ function quizHeader(n) {
   const back = n > 1 ? `#/quiz/${n - 1}` : '#/start';
   return `
     <div class="quiz-head">
-      <a class="icon-btn" href="${back}" aria-label="Previous question">${ICON.back}</a>
+      <a class="quiz-back" href="${back}" aria-label="${n > 1 ? 'Previous question' : 'Back'}">${ICON.back}<span aria-hidden="true">Back</span></a>
       <span class="label" aria-hidden="true">${pad(n)} / ${TOTAL_Q}</span>
       ${uid() || n === TOTAL_Q ? '<button class="link-btn" id="skip">Skip</button>' : '<span style="width:44px"></span>'}
     </div>
@@ -1373,7 +1373,8 @@ function viewQuiz(n) {
     <div class="options${q.multi ? ' multi' : ''}" role="group" aria-label="Answers">
       ${q.o.map(([label], i) => `<button class="option" data-i="${i}" aria-pressed="${picked.includes(i)}"><span>${esc(label)}</span><span class="tick" aria-hidden="true"></span></button>`).join('')}
     </div>
-    ${q.multi || revisit ? `<button class="btn primary block mt3" id="next" ${picked.length ? '' : 'disabled'}>Next</button>` : ''}`);
+    ${q.multi || revisit ? `<button class="btn primary block mt3" id="next" ${picked.length ? '' : 'disabled'}>Next</button>` : ''}
+    ${n > 1 ? `<a class="btn block mt2 prev-q" href="#/quiz/${n - 1}">${ICON.back}<span>Previous question</span></a>` : ''}`);
   requestAnimationFrame(() => { const bar = $('.progress i'); if (bar) bar.style.width = `${(n / TOTAL_Q) * 100}%`; });
 
   const save = () => {
@@ -1440,6 +1441,7 @@ function viewConditions() {
     </fieldset>
 
     <button class="btn block mt2" id="pnts">Prefer not to say</button>
+    <a class="btn block mt2 prev-q" href="#/quiz/${n - 1}">${ICON.back}<span>Previous question</span></a>
     <p class="note mt3">${NOT_MEDICAL}</p>`);
   requestAnimationFrame(() => { const bar = $('.progress i'); if (bar) bar.style.width = '100%'; });
 
