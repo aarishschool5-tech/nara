@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.16.1';
+const APP_VERSION = '1.16.2';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -364,17 +364,17 @@ const QUESTIONS = [
   { id: 'breakouts', q: 'In a normal month, how many breakouts do you actually get?',
     r: "Spots you've stopped counting still count.",
     o: [['Hardly any', {}], ['A few, around my period or stressful weeks', { acne: 1 }], ['Some most weeks', { acne: 3, Oily: 1 }], ['Lots, including deep or painful ones', { acne: 4, Oily: 1 }]] },
-  { id: 'feel', q: 'Run your fingertips across your cheeks and around your nose. What do you feel?',
+  { id: 'feel', multi: true, none: [4], q: 'Run your fingertips across your cheeks and around your nose. What do you feel?',
     r: 'Texture builds so slowly that most people stop seeing it. Your fingertips have not stopped noticing.',
     o: [['Rough or flaky patches', { Dry: 2, texture: 1 }], ["Tiny bumps that aren't spots", { texture: 2 }], ['Smooth in some places, rough in others', { Combination: 1, Dry: 1, texture: 1 }],
       ['Smooth, a little slick', { Oily: 1 }], ['Smooth and even', { Normal: 1 }]] },
-  { id: 'glow', q: 'Look at your face in daylight, late in the day. What is the honest description?',
+  { id: 'glow', multi: true, none: [0], q: 'Look at your face in daylight, late in the day. What is the honest description?',
     r: 'Tired skin is easy to stop noticing when you see it every day.',
-    o: [['Even and bright', {}], ['Flat, grey or tired', { dull: 2 }], ['Marks or dark spots that linger long after spots heal', { pigment: 2 }], ['Patches of redness', { sens: 1 }], ['A bit of all of these', { dull: 1, pigment: 1, sens: 1 }]] },
-  { id: 'react', q: 'Think about the last new product you tried. What did your skin do?',
+    o: [['Even and bright', {}], ['Flat, grey or tired', { dull: 2 }], ['Marks or dark spots that linger long after spots heal', { pigment: 2 }], ['Patches of redness', { sens: 1 }]] },
+  { id: 'react', multi: true, none: [0, 4], q: 'Think about the last new product you tried. What did your skin do?',
     r: "If you've been brushing off a reaction, your skin has been telling you something for a while.",
     o: [['Nothing at all', { Normal: 1 }], ['Stung, burned or went red', { sens: 2 }], ['Broke out within a week or two', { acne: 1 }], ["I've reacted to several products", { sens: 3, barrier: 1 }], ["I haven't tried anything new in ages", {}]] },
-  { id: 'weather', q: 'How does your skin react to hot showers, wind, cold air or heat?',
+  { id: 'weather', multi: true, none: [0], q: 'How does your skin react to hot showers, wind, cold air or heat?',
     r: "Small reactions you've learned to live with still count.",
     o: [['It barely notices', { Normal: 1 }], ['Feels tight and dry afterwards', { Dry: 1, dehyd: 1 }], ['Flushes, stings or itches', { sens: 2 }], ['Gets shinier and oilier', { Oily: 1 }]] },
   { id: 'load', q: 'In the last month, how hard have you been working your skin?',
@@ -682,18 +682,28 @@ function firstUnanswered() {
 }
 const quizComplete = () => firstUnanswered() > QUESTIONS.length;
 
+/* The options picked for question n, as a list. Older answers were single numbers; the old
+   "A bit of all of these" glow answer (index 4) becomes the three it stood for. */
+function picksFor(n, v = getAnswers()[n]) {
+  if (v === undefined || v === null) return [];
+  if (QUESTIONS[n - 1]?.id === 'glow' && v === 4) return [1, 2, 3];
+  return Array.isArray(v) ? v : [v];
+}
+
 function computeResults() {
   const a = getAnswers();
   const pts = {};
   QUESTIONS.forEach((q, i) => {
-    const pick = a[i + 1];
-    if (pick === undefined || !q.o[pick]) return;
-    for (const [k, v] of Object.entries(q.o[pick][1])) pts[k] = (pts[k] || 0) + v;
+    // Several picks on one question: each score counts once, at its highest, so ticking more
+    // boxes can't inflate a result.
+    const best = {};
+    for (const pick of picksFor(i + 1, a[i + 1])) for (const [k, v] of Object.entries(q.o[pick]?.[1] || {})) best[k] = Math.max(best[k] || 0, v);
+    for (const [k, v] of Object.entries(best)) pts[k] = (pts[k] || 0) + v;
   });
   const P = (k) => pts[k] || 0;
   // Base type: most points wins; ties go to what the bare-skin and tissue tests said, then a fixed order.
   const BASE = ['Oily', 'Dry', 'Combination', 'Normal'];
-  const hint = (id) => Object.keys(QUESTIONS[qNum(id) - 1].o[a[qNum(id)]]?.[1] || {}).find((k) => BASE.includes(k));
+  const hint = (id) => Object.keys(QUESTIONS[qNum(id) - 1].o[picksFor(qNum(id), a[qNum(id)])[0]]?.[1] || {}).find((k) => BASE.includes(k));
   const order = [hint('bare'), hint('tissue'), 'Combination', 'Normal', 'Oily', 'Dry'].filter(Boolean);
   const max = Math.max(...BASE.map(P));
   let type = order.find((t) => P(t) === max) || 'Normal';
@@ -869,7 +879,7 @@ function habitNotes() {
   if (ans('spf') !== undefined && ans('spf') !== 0) out.push(['Daily SPF', 'Sunscreen only works on the days you wear it. Put it next to your toothbrush so it stops being a decision.']);
   if (ans('sleep') === 1 || ans('sleep') === 2) out.push(['Rest and water', 'No product makes up for short nights. Even an extra hour of sleep and a glass of water tend to show.']);
   if (ans('hands') === 0 || ans('hands') === 1) out.push(['Hands and phone', 'Wipe your phone screen tonight, and every week after. Then catch yourself the next time your hand drifts to your face.']);
-  if (ans('react') === 4) out.push(['Your products', "Skin changes with age, seasons and stress. If you've used the same thing for years, check it still suits the skin you have now."]);
+  if (picksFor(qNum('react'), ans('react')).includes(4)) out.push(['Your products', "Skin changes with age, seasons and stress. If you've used the same thing for years, check it still suits the skin you have now."]);
   if (ans('load') === 2 || ans('load') === 3) out.push(['Easing off', 'Strong products most days wear your skin down faster than it can repair. Two or three nights a week is plenty.']);
   return out;
 }
@@ -1352,31 +1362,52 @@ function viewQuiz(n) {
   U.set('quizPos', n);
   if (n === TOTAL_Q) return viewConditions();
   const q = QUESTIONS[n - 1];
-  const picked = getAnswers()[n];
+  let picked = picksFor(n);
+  // A question answered before waits for Next, so a mis-tap while changing an answer can't skip ahead.
+  const revisit = picked.length > 0;
   render(`
     ${quizHeader(n)}
-    <p class="label">Question ${n} of ${TOTAL_Q}</p>
+    <p class="label">Question ${n} of ${TOTAL_Q}${q.multi ? ' · Pick all that apply' : ''}</p>
     <h1 class="q-title mt2">${esc(q.q)}</h1>
     ${q.r ? `<p class="reflection">${esc(q.r)}</p>` : ''}
-    <div class="options" role="group" aria-label="Answers">
-      ${q.o.map(([label], i) => `<button class="option" data-i="${i}" aria-pressed="${picked === i}"><span>${esc(label)}</span><span class="tick" aria-hidden="true"></span></button>`).join('')}
-    </div>`);
+    <div class="options${q.multi ? ' multi' : ''}" role="group" aria-label="Answers">
+      ${q.o.map(([label], i) => `<button class="option" data-i="${i}" aria-pressed="${picked.includes(i)}"><span>${esc(label)}</span><span class="tick" aria-hidden="true"></span></button>`).join('')}
+    </div>
+    ${q.multi || revisit ? `<button class="btn primary block mt3" id="next" ${picked.length ? '' : 'disabled'}>Next</button>` : ''}`);
   requestAnimationFrame(() => { const bar = $('.progress i'); if (bar) bar.style.width = `${(n / TOTAL_Q) * 100}%`; });
 
+  const save = () => {
+    const a = getAnswers();
+    if (!picked.length) delete a[n];
+    else a[n] = q.multi ? [...picked].sort((x, y) => x - y) : picked[0];
+    U.set('answers', a);
+    U.del('results'); // answers changed: results recalculated at the end
+    $$('.option').forEach((x) => x.setAttribute('aria-pressed', String(picked.includes(Number(x.dataset.i)))));
+    const nb = $('#next'); if (nb) nb.disabled = !picked.length;
+  };
+  const advance = () => fadeThen(() => {
+    const next = firstUnanswered();
+    const target = revisit || q.multi ? n + 1
+      : n < QUESTIONS.length && getAnswers()[n + 1] === undefined ? n + 1 : (next <= QUESTIONS.length ? next : n + 1);
+    go(`#/quiz/${Math.min(target, TOTAL_Q)}`);
+  });
   let locked = false;
   $$('.option').forEach((b) => b.addEventListener('click', () => {
-    if (locked) return; locked = true;
+    if (locked) return;
     const i = Number(b.dataset.i);
-    const a = getAnswers(); a[n] = i; U.set('answers', a);
-    U.del('results'); // answers changed: results recalculated at the end
-    $$('.option').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-    setTimeout(() => fadeThen(() => {
-      const next = firstUnanswered();
-      // Move forward in order; if we came back to edit, continue to the next unanswered one.
-      const target = n < QUESTIONS.length && getAnswers()[n + 1] === undefined ? n + 1 : (next <= QUESTIONS.length ? next : n + 1);
-      go(`#/quiz/${Math.min(target, TOTAL_Q)}`);
-    }), reduceMotion() ? 0 : 320);
+    if (q.multi) {
+      if (picked.includes(i)) picked = picked.filter((x) => x !== i);
+      else if (q.none?.includes(i)) picked = [i];          // "nothing" answers stand alone
+      else picked = [...picked.filter((x) => !q.none?.includes(x)), i];
+      return save();
+    }
+    picked = [i];
+    save();
+    if (revisit) return;                                     // wait for Next
+    locked = true;
+    setTimeout(advance, reduceMotion() ? 0 : 320);
   }));
+  $('#next')?.addEventListener('click', () => { if (picked.length && !locked) { locked = true; advance(); } });
   $('#skip')?.addEventListener('click', () => { toast('Saved. You can finish any time.'); go('#/home'); });
 }
 
