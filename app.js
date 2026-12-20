@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.16.3';
+const APP_VERSION = '1.16.4';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -1970,6 +1970,7 @@ function viewRoutine() {
     </header>
     ${!p.personalized ? `<a class="banner panel" href="#/quiz/${firstUnanswered()}"><span><strong>Finish your skin quiz to personalize your routine</strong></span><span class="arrow" aria-hidden="true">→</span></a>` : ''}
     <section class="panel" aria-label="Today's routine"><div id="routine"></div></section>
+    ${analysisCard(true)}
     <section class="panel" id="reminders">
       <div class="panel-head"><h2>Reminders</h2></div>
       ${reminderBody()}
@@ -2826,6 +2827,16 @@ const ASK_SAMPLES = [
   'I saw slugging online. Should I try it?',
   'Why does my skin feel tight after cleansing?',
 ];
+/* Ask Nara conversations are kept for 24 hours, then cleared. */
+const CHAT_TTL = 24 * 60 * 60 * 1000;
+function chatMessages() {
+  const all = U.get('askChat', []);
+  const cut = Date.now() - CHAT_TTL;
+  const keep = all.filter((m) => (m.at || 0) > cut);
+  while (keep.length && keep[0].role !== 'user') keep.shift(); // no answer without its question
+  if (keep.length !== all.length) keep.length ? U.set('askChat', keep) : U.del('askChat');
+  return keep;
+}
 const chatBubble = (m) => m.role === 'user'
   ? `<p class="bubble me">${esc(m.text)}</p>`
   : `<div class="bubble nara md">${md(m.text)}</div>`;
@@ -2870,7 +2881,7 @@ function viewAsk() {
     return;
   }
 
-  const msgs = U.get('askChat', []);
+  const msgs = chatMessages();
   render(`${head}
     <section class="panel chat live">
       <div class="panel-head"><h2>Ask anything</h2>${msgs.length ? '<button type="button" class="link-btn" id="newChat">New chat</button>' : '<span class="chip">Plus</span>'}</div>
@@ -2882,6 +2893,7 @@ function viewAsk() {
         <textarea id="askIn" rows="1" maxlength="2000" placeholder="Ask about your routine…" aria-label="Your question"></textarea>
         <button class="btn primary send" id="askSend" type="submit" aria-label="Send">${ICON.send}</button>
       </form>
+      <p class="fine mt1 chat-ttl">Chats clear after 24 hours.</p>
       <p class="fine mt1">Not medical advice. Skin conditions you've shared stay on this phone unless you mention them here.</p>
     </section>`, { tabbar: 'ask' });
 
@@ -2901,7 +2913,7 @@ function viewAsk() {
     const q = input.value.trim();
     if (!q || busy) return;
     busy = true; $('#askSend').disabled = true;
-    const list = U.get('askChat', []);
+    const list = chatMessages();
     list.push({ role: 'user', text: q, at: Date.now() });
     U.set('askChat', list);
     input.value = ''; grow();
