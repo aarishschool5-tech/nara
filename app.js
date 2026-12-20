@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.14.0';
+const APP_VERSION = '1.15.0';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -335,44 +335,70 @@ async function compressImage(file) {
    Content
    ========================================================================== */
 const TYPES = ['Oily', 'Dry', 'Combination', 'Normal', 'Sensitive'];
-/* Diagnostic questions (1, 2, 3, 5, 6, 8, 9) identify the skin type; habit questions (4, 7, 10, 11)
- * hold up a mirror. Firm and honest, never shaming, and no medical claims. */
+/* The quiz reads three things: the base type (how much oil), how sensitive the skin is, and the
+ * concerns layered on top (dehydration, breakouts, texture, dullness, dark marks, a damaged barrier).
+ * Answers score points: Oily/Dry/Combination/Normal for the type, and sens, dehyd, acne, texture,
+ * dull, pigment and barrier for the rest. Habit questions (id bedtime, spf, sleep, hands) hold up a
+ * mirror. Firm and honest, never shaming, and no medical claims.
+ * QUIZ_VERSION stays 2: older app builds clear people's results when it changes. QUIZ_FORMAT marks
+ * this question set. */
 const QUIZ_VERSION = 2;
+const QUIZ_FORMAT = 3;
 const QUESTIONS = [
-  { q: 'Be honest: when did you last see your skin with nothing on it? Wash your face, wait 30 minutes, apply nothing. How does it feel?',
+  { id: 'bare', q: 'Be honest: when did you last see your skin with nothing on it? Wash your face, wait 30 minutes, apply nothing. How does it feel?',
     r: 'Most people cover their skin before it ever gets a say. You may not actually know what yours is doing.',
-    o: [['Tight and dry', { Dry: 2 }], ['Shiny all over', { Oily: 2 }], ['Shiny only on my forehead and nose', { Combination: 2 }], ['Comfortable, nothing to report', { Normal: 2 }], ['Itchy, stinging or red', { Sensitive: 2 }]] },
-  { q: 'Around midday, press a tissue to your forehead, nose and cheeks. What would it pick up?',
-    r: "Whatever ends up on that tissue has been sitting on your face all morning.",
+    o: [['Tight and dry all over', { Dry: 2 }], ['Shiny all over', { Oily: 2 }], ['Shiny on my forehead and nose, fine elsewhere', { Combination: 2 }],
+      ['Shiny, but tight underneath', { Oily: 1, Combination: 1, dehyd: 2 }], ['Comfortable, nothing to report', { Normal: 2 }], ['Itchy, stinging or red', { sens: 2, barrier: 1 }]] },
+  { id: 'tissue', q: 'Around midday, press a tissue to your forehead, nose and cheeks. What would it pick up?',
+    r: 'Whatever ends up on that tissue has been sitting on your face all morning.',
     o: [['Oil from everywhere it touched', { Oily: 2 }], ['Oil from my forehead and nose only', { Combination: 2 }], ['Nothing, maybe a few dry flakes', { Dry: 2 }], ['Barely a trace', { Normal: 2 }]] },
-  { q: 'Now your cheeks, by the end of the day. How do they really feel?',
-    r: 'Your cheeks and forehead often want completely different things. Most routines treat them exactly the same.',
-    o: [['Tight, rough or flaky', { Dry: 1, Combination: 1 }], ['Shiny, like the rest of my face', { Oily: 1 }], ['Comfortable', { Normal: 1 }], ['Warm, red or irritated', { Sensitive: 1 }]] },
-  { q: 'How many nights a week do you go to bed without washing your face?',
-    r: "Everything your skin collected today (oil, sweat, sunscreen, city air) ends up on your pillow tonight if you don't.",
-    o: [['None. Every night, without fail', { Normal: 1 }], ['One or two', {}], ['Three or more', { Oily: 1 }], ["Honestly, I don't keep track", {}]] },
-  { q: 'Lean into a mirror in daylight. How visible are your pores, especially around your nose?',
+  { id: 'pinch', q: 'Gently push one cheek upward with a finger. Do fine, crinkly lines appear across it?',
+    r: 'Those lines are thirst, not age. Any skin type can be short on water, even oily skin.',
+    o: [['Yes, lots of fine lines', { dehyd: 2 }], ['A few', { dehyd: 1 }], ['No, it stays smooth', { Normal: 1 }]] },
+  { id: 'moist', q: 'Ten minutes after your moisturizer goes on, how does your skin feel?',
+    r: "If your skin drinks everything you give it and still asks for more, it's telling you something.",
+    o: [['Tight again, like it drank it all', { dehyd: 2, Dry: 1 }], ['Comfortable', { Normal: 1 }], ['Greasy or heavy', { Oily: 1 }], ['It stings or itches', { sens: 2, barrier: 1 }], ["I don't use moisturizer", { dehyd: 1 }]] },
+  { id: 'pores', q: 'Lean into a mirror in daylight. How visible are your pores, especially around your nose?',
     r: 'Daylight is less forgiving than bathroom lighting. That is exactly why it is worth looking.',
-    o: [['Barely visible', { Dry: 1, Normal: 1 }], ['Visible on my nose and forehead', { Combination: 1 }], ['Large across most of my face', { Oily: 1 }]] },
-  { q: 'Think about the last new product you tried. What did your skin do?',
-    r: "If you've been brushing off a reaction, your skin has been telling you something for a while.",
-    o: [['Nothing at all', { Normal: 1 }], ['Stung, burned or went red', { Sensitive: 2 }], ['Broke out within a week or two', { Oily: 1 }], ["I haven't tried anything new in ages", {}]] },
-  { q: 'Did you put on sunscreen today?',
-    r: "UV reaches you through clouds and windows. Sun exposure is one of the biggest drivers of visible skin aging, and it adds up quietly over years of “it’s only cloudy” days.",
-    o: [['Yes, I wear it every day', {}], ['Only because it was sunny', {}], ['No, not today', {}], ["I don't own any", {}]] },
-  { q: 'How does your skin react to hot showers, wind, cold air or heat?',
-    r: "Small reactions you've learned to live with still count.",
-    o: [['It barely notices', { Normal: 1 }], ['Feels tight and dry afterwards', { Dry: 1 }], ['Flushes, stings or itches', { Sensitive: 2 }], ['Gets shinier and oilier', { Oily: 1 }]] },
-  { q: 'Run your fingertips across your cheeks and around your nose. What do you feel?',
+    o: [['Barely visible', { Dry: 1, Normal: 1 }], ['Visible on my nose and forehead', { Combination: 1 }], ['Large across most of my face', { Oily: 1 }], ["Clogged, with blackheads that won't shift", { Oily: 1, texture: 1, acne: 1 }]] },
+  { id: 'breakouts', q: 'In a normal month, how many breakouts do you actually get?',
+    r: "Spots you've stopped counting still count.",
+    o: [['Hardly any', {}], ['A few, around my period or stressful weeks', { acne: 1 }], ['Some most weeks', { acne: 3, Oily: 1 }], ['Lots, including deep or painful ones', { acne: 4, Oily: 1 }]] },
+  { id: 'feel', q: 'Run your fingertips across your cheeks and around your nose. What do you feel?',
     r: 'Texture builds so slowly that most people stop seeing it. Your fingertips have not stopped noticing.',
-    o: [['Rough or flaky patches', { Dry: 2 }], ['Smooth in some places, rough in others', { Combination: 1, Dry: 1 }], ['Smooth, a little slick', { Oily: 1 }], ['Smooth and even', { Normal: 1 }]] },
-  { q: 'Last night: how long did you sleep, and how much water did you drink yesterday?',
+    o: [['Rough or flaky patches', { Dry: 2, texture: 1 }], ["Tiny bumps that aren't spots", { texture: 2 }], ['Smooth in some places, rough in others', { Combination: 1, Dry: 1, texture: 1 }],
+      ['Smooth, a little slick', { Oily: 1 }], ['Smooth and even', { Normal: 1 }]] },
+  { id: 'glow', q: 'Look at your face in daylight, late in the day. What is the honest description?',
+    r: 'Tired skin is easy to stop noticing when you see it every day.',
+    o: [['Even and bright', {}], ['Flat, grey or tired', { dull: 2 }], ['Marks or dark spots that linger long after spots heal', { pigment: 2 }], ['Patches of redness', { sens: 1 }], ['A bit of all of these', { dull: 1, pigment: 1, sens: 1 }]] },
+  { id: 'react', q: 'Think about the last new product you tried. What did your skin do?',
+    r: "If you've been brushing off a reaction, your skin has been telling you something for a while.",
+    o: [['Nothing at all', { Normal: 1 }], ['Stung, burned or went red', { sens: 2 }], ['Broke out within a week or two', { acne: 1 }], ["I've reacted to several products", { sens: 3, barrier: 1 }], ["I haven't tried anything new in ages", {}]] },
+  { id: 'weather', q: 'How does your skin react to hot showers, wind, cold air or heat?',
+    r: "Small reactions you've learned to live with still count.",
+    o: [['It barely notices', { Normal: 1 }], ['Feels tight and dry afterwards', { Dry: 1, dehyd: 1 }], ['Flushes, stings or itches', { sens: 2 }], ['Gets shinier and oilier', { Oily: 1 }]] },
+  { id: 'load', q: 'In the last month, how hard have you been working your skin?',
+    r: 'Scrubs, acids and retinoids all wear down your skin\u2019s protective layer when they\u2019re used too often. More is not better.',
+    o: [['Gently: cleanser, moisturizer, SPF', {}], ['An acid or retinoid a couple of times a week', {}], ['Acids, retinoids or scrubs most days', { barrier: 1 }],
+      ['A lot, and now it stings, looks tight and shiny, or red', { barrier: 3, sens: 1 }], ["I don't really have a routine", {}]] },
+  { id: 'sting', q: "Does your skin ever sting from things that shouldn't hurt, like water, a plain moisturizer or sunscreen?",
+    r: "Stinging from gentle products usually means the skin's protective layer is thin right now.",
+    o: [['Never', {}], ['Sometimes, in certain spots', { sens: 1, barrier: 1 }], ['Often', { sens: 2, barrier: 2 }]] },
+  { id: 'bedtime', q: 'How many nights a week do you go to bed without washing your face?',
+    r: "Everything your skin collected today (oil, sweat, sunscreen, city air) ends up on your pillow tonight if you don't.",
+    o: [['None. Every night, without fail', {}], ['One or two', {}], ['Three or more', { acne: 1 }], ["Honestly, I don't keep track", {}]] },
+  { id: 'spf', q: 'Did you put on sunscreen today?',
+    r: 'UV reaches you through clouds and windows. Sun exposure is one of the biggest drivers of visible skin aging, and it adds up quietly over years of \u201cit\u2019s only cloudy\u201d days.',
+    o: [['Yes, I wear it every day', {}], ['Only because it was sunny', {}], ['No, not today', {}], ["I don't own any", {}]] },
+  { id: 'sleep', q: 'Last night: how long did you sleep, and how much water did you drink yesterday?',
     r: 'Your skin does much of its repair work overnight. Short nights and too little water tend to show.',
-    o: [['7+ hours and plenty of water', { Normal: 1 }], ['Somewhere in between', {}], ['Under 6 hours, and barely any water', { Dry: 1 }]] },
-  { q: 'How often do your hands, or your phone, end up on your face?',
+    o: [['7+ hours and plenty of water', {}], ['Somewhere in between', {}], ['Under 6 hours, and barely any water', { dehyd: 1, dull: 1 }]] },
+  { id: 'hands', q: 'How often do your hands, or your phone, end up on your face?',
     r: 'Your phone goes everywhere you do: the bathroom, the bus, the table. Then it goes against your cheek.',
-    o: [['Constantly. I rest my face on my hands', { Oily: 1 }], ['Sometimes', {}], ["Rarely. I'm careful about it", {}]] },
+    o: [['Constantly. I rest my face on my hands', { acne: 1 }], ['Sometimes', {}], ["Rarely. I'm careful about it", {}]] },
 ];
+const qNum = (id) => QUESTIONS.findIndex((q) => q.id === id) + 1;
+const NUM_WORDS = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen', 'Twenty'];
 const TOTAL_Q = QUESTIONS.length + 1; // + optional conditions question
 
 const CONDITIONS = [
@@ -469,6 +495,44 @@ const TYPE_INFO = {
   },
 };
 
+const TYPE_LINE = {
+  Oily: 'Oil across your whole face by midday.',
+  Dry: 'Makes too little oil, so it feels tight and loses water easily.',
+  Combination: 'An oilier T-zone with drier cheeks.',
+  Normal: 'Balanced oil and comfortable most days.',
+  Sensitive: 'Reacts easily to products and weather.',
+};
+const SENSITIVITY = {
+  low: { name: 'Not sensitive', line: 'Tolerates most products and weather without fuss.' },
+  moderate: { name: 'Mildly sensitive', line: 'Some products and some weather set it off.',
+    fact: 'Mildly sensitive skin does best when new products go in one at a time, so you can tell what caused a reaction.',
+    principle: ['Introduce slowly.', 'One new product every two weeks, patch tested first.'] },
+  high: { name: 'Sensitive', line: 'Reacts easily: stinging, redness or itching.',
+    fact: 'Sensitive skin usually has a weaker barrier, which lets irritants in more easily. Fragrance is one of the most common triggers.',
+    principle: ['Keep it short and fragrance-free.', 'Fewer products, gentle formulas and a mineral SPF.'] },
+};
+const CONCERNS = {
+  barrier: { name: 'Damaged barrier', line: 'Stinging, tight-shiny or red right now.',
+    fact: 'A damaged barrier lets water out and irritants in, which is why even gentle products can sting.',
+    principle: ['Pause the strong stuff.', 'Two to four weeks of gentle cleanser, a ceramide moisturizer and SPF before any acids or retinoids again.'] },
+  dehydrated: { name: 'Dehydrated', line: 'Short on water, whatever its oil level.',
+    fact: 'Dehydration is a lack of water, not oil, so even oily skin can feel tight and show fine lines.',
+    principle: ['Hydrate in layers.', 'A hydrating toner or hyaluronic acid on damp skin, then moisturizer to hold the water in.'] },
+  acne: { name: 'Acne-prone', line: 'Pores clog and break out easily.',
+    fact: 'Breakouts start in pores clogged with oil and dead skin. Picking spreads the inflammation and leaves marks behind.',
+    principle: ['Keep pores clear, gently.', 'Salicylic or azelaic acid a few nights a week, and non-comedogenic products.'] },
+  texture: { name: 'Textured', line: 'Rough patches or small bumps.',
+    fact: 'Most texture is built-up dead skin and clogged pores. It responds to steady, gentle exfoliation, slowly.',
+    principle: ['Exfoliate steadily, not hard.', 'A chemical exfoliant two or three nights a week does more than any scrub.'] },
+  dull: { name: 'Dull', line: 'Looks flat or tired more often than it should.',
+    fact: 'Dullness usually comes from dead skin sitting on the surface and too little water. Both are fixable.',
+    principle: ['Bring the glow back.', 'Vitamin C in the morning, and a gentle exfoliant once or twice a week.'] },
+  pigment: { name: 'Dark marks', line: 'Marks linger after spots or sun.',
+    fact: 'Marks left by breakouts can take months to fade, and each day of unprotected sun darkens them again.',
+    principle: ['Protect first, then fade.', 'Daily SPF, then niacinamide, vitamin C or azelaic acid.'] },
+};
+const CONCERN_ORDER = ['barrier', 'dehydrated', 'acne', 'texture', 'dull', 'pigment'];
+
 /* Routine copy per type: [why, product category] or [name, why, product] */
 const ROUTINE = {
   Oily: {
@@ -533,12 +597,20 @@ const CORE_STEPS = ['am-cleanse', 'am-moisturize', 'am-spf'];
    Quiz state & scoring
    ========================================================================== */
 const getAnswers = () => U.get('answers', {});
-/* The questions changed in 1.2.0: answers to the old set no longer line up, so they are cleared once. */
+/* The questions changed in 1.2.0 and again in 1.15.0. Answers to an older set no longer line up, so
+   they are cleared once. Results from the 1.2.0 quiz are kept: they still work, and the person is
+   invited to retake the deeper quiz. */
 function migrateQuiz() {
-  if (U.get('quizVersion') === QUIZ_VERSION) return;
-  if (U.get('answers') || U.get('results')) { U.del('answers'); U.del('results'); U.del('q10'); U.del('quizPos'); }
-  U.set('quizVersion', QUIZ_VERSION);
+  if (U.get('quizVersion') !== QUIZ_VERSION) {
+    if (U.get('answers') || U.get('results')) { U.del('answers'); U.del('results'); U.del('q10'); U.del('quizPos'); }
+    U.set('quizVersion', QUIZ_VERSION);
+  }
+  if (U.get('quizFormat') === QUIZ_FORMAT) return;
+  const r = U.get('results');
+  if (U.get('answers') && !(r && r.v === QUIZ_FORMAT)) { U.del('answers'); U.del('quizPos'); }
+  U.set('quizFormat', QUIZ_FORMAT);
 }
+const oldResults = () => { const r = getResults(); return !!(r && r.v !== QUIZ_FORMAT); };
 function firstUnanswered() {
   const a = getAnswers();
   for (let i = 1; i <= QUESTIONS.length; i++) if (a[i] === undefined) return i;
@@ -548,20 +620,27 @@ const quizComplete = () => firstUnanswered() > QUESTIONS.length;
 
 function computeResults() {
   const a = getAnswers();
-  const scores = Object.fromEntries(TYPES.map((t) => [t, 0]));
+  const pts = {};
   QUESTIONS.forEach((q, i) => {
     const pick = a[i + 1];
     if (pick === undefined || !q.o[pick]) return;
-    for (const [t, pts] of Object.entries(q.o[pick][1])) scores[t] += pts;
+    for (const [k, v] of Object.entries(q.o[pick][1])) pts[k] = (pts[k] || 0) + v;
   });
-  // Tie-break: the type pointed to by the core questions (1, then 2), then a fixed order.
-  const hint = (n) => Object.keys(QUESTIONS[n - 1].o[a[n]]?.[1] || {})[0];
-  const order = [hint(1), hint(2), 'Combination', 'Normal', 'Oily', 'Dry', 'Sensitive'].filter(Boolean);
-  const max = Math.max(...Object.values(scores));
-  const type = order.find((t) => scores[t] === max);
-  const sensitive = type !== 'Sensitive' && scores.Sensitive >= 2;
-  const label = sensitive ? `${type} + Sensitive` : type;
-  return { type, sensitive, label, scores, at: new Date().toISOString() };
+  const P = (k) => pts[k] || 0;
+  // Base type: most points wins; ties go to what the bare-skin and tissue tests said, then a fixed order.
+  const BASE = ['Oily', 'Dry', 'Combination', 'Normal'];
+  const hint = (id) => Object.keys(QUESTIONS[qNum(id) - 1].o[a[qNum(id)]]?.[1] || {}).find((k) => BASE.includes(k));
+  const order = [hint('bare'), hint('tissue'), 'Combination', 'Normal', 'Oily', 'Dry'].filter(Boolean);
+  const max = Math.max(...BASE.map(P));
+  let type = order.find((t) => P(t) === max) || 'Normal';
+  // Clear signs of both oil and dryness, in different places: that is combination skin.
+  if ((type === 'Oily' && P('Dry') >= 2) || (type === 'Dry' && P('Oily') >= 2)) type = 'Combination';
+  const sensitivity = P('sens') >= 5 ? 'high' : P('sens') >= 2 ? 'moderate' : 'low';
+  const need = { barrier: 4, dehydrated: 2, acne: 3, texture: 2, dull: 2, pigment: 2 };
+  const key = { dehydrated: 'dehyd' };
+  const concerns = CONCERN_ORDER.filter((c) => P(key[c] || c) >= need[c]);
+  const label = sensitivity === 'low' ? type : `${type}, ${SENSITIVITY[sensitivity].name.toLowerCase()}`;
+  return { v: QUIZ_FORMAT, type, sensitivity, sensitive: sensitivity !== 'low', concerns, label, scores: pts, at: new Date().toISOString() };
 }
 function finalizeQuiz() {
   if (!quizComplete()) return false;
@@ -576,10 +655,13 @@ function skinProfile() {
   const r = getResults();
   const c = getConditions();
   const items = c?.items || [];
+  const sensitivity = r?.sensitivity || (r && r.type === 'Sensitive' ? 'high' : r?.sensitive ? 'moderate' : 'low');
   return {
     personalized: !!r,
     type: r?.type || 'Normal',
-    sensitive: !!(r && (r.sensitive || r.type === 'Sensitive')),
+    sensitivity,
+    sensitive: sensitivity !== 'low',
+    concerns: r?.concerns || [],
     label: r?.label || null,
     conditions: items,
     other: c?.other || '',
@@ -603,15 +685,19 @@ function excludedFlags(p) {
   const f = new Set();
   const has = (k) => p.conditions.includes(k);
   if (p.sensitive) f.add('fragrance');
+  if ((p.concerns || []).includes('barrier')) ['fragrance', 'acid', 'retinoid'].forEach((x) => f.add(x));
   if (has('eczema')) ['fragrance', 'acid', 'retinoid'].forEach((x) => f.add(x));
   if (has('rosacea')) ['fragrance', 'acid', 'alcohol', 'retinoid'].forEach((x) => f.add(x));
   if (has('psoriasis') || has('allergy')) f.add('fragrance');
   return f;
 }
 
+/* Sensitive or barrier-damaged skin starts from the gentle routine, whatever its oil level. */
+const routineBase = (p) => (p.sensitivity === 'high' || (p.concerns || []).includes('barrier') ? 'Sensitive' : p.type);
 function buildRoutine(p) {
-  const R = ROUTINE[p.type];
+  const R = ROUTINE[routineBase(p)];
   const has = (k) => p.conditions.includes(k);
+  const hasC = (k) => (p.concerns || []).includes(k);
   const am = [
     { id: 'am-cleanse', name: 'Cleanse', why: R.cleanse[0], prod: R.cleanse[1], core: true },
     { id: 'am-tone', name: 'Tone', why: R.tone[0], prod: R.tone[1], optional: true },
@@ -626,7 +712,34 @@ function buildRoutine(p) {
     { id: 'pm-moisturize', name: 'Moisturize', why: R.moistPm[0], prod: R.moistPm[1] },
   ];
   const step = (list, id) => list.find((s) => s.id === id);
-  if (p.sensitive && p.type !== 'Sensitive') {
+  // Concerns from the quiz. Skin conditions below come last, so they win.
+  const gentle = p.sensitivity === 'high';
+  const treat = step(pm, 'pm-treat');
+  if (hasC('dehydrated')) {
+    Object.assign(step(am, 'am-tone'), { why: 'Pressed into damp skin, it gives your moisturizer water to hold.', prod: 'Hydrating toner or essence' });
+    Object.assign(step(pm, 'pm-serum'), { why: 'Pulls water into the skin. Apply to damp skin, then seal it in.', prod: 'Hyaluronic acid serum' });
+    if (!hasC('dull') && !hasC('pigment')) Object.assign(step(am, 'am-serum'), { why: 'Your skin is short on water: give it some before you seal it in.', prod: 'Hyaluronic acid serum' });
+  }
+  if (hasC('dull') && !hasC('barrier')) Object.assign(step(am, 'am-serum'), { why: 'Brightens and helps defend against daily UV and pollution.', prod: gentle ? 'Gentle vitamin C (low strength or a derivative)' : 'Vitamin C serum' });
+  if (hasC('pigment')) Object.assign(step(am, 'am-spf'), { why: 'Essential for dark marks: every day of sun deepens them.' });
+  if (hasC('barrier')) {
+    Object.assign(treat, { name: 'Barrier repair', why: 'Pause acids and retinoids for 2–4 weeks and let your barrier rebuild.', prod: 'Ceramide or panthenol cream' });
+    Object.assign(step(am, 'am-tone'), { why: 'Skip it while your barrier recovers.', prod: 'Skip for now' });
+    Object.assign(step(am, 'am-moisturize'), { why: 'Ceramides help rebuild the barrier that keeps water in.', prod: 'Fragrance-free ceramide cream' });
+  } else if (hasC('acne')) {
+    Object.assign(treat, gentle
+      ? { name: 'Treat', why: 'Azelaic acid calms breakouts and redness, and is gentle enough for sensitive skin.', prod: 'Azelaic acid 10%' }
+      : { name: 'Treat', why: 'Salicylic acid 2–3 nights a week keeps pores clear. Start slowly.', prod: 'Salicylic acid (BHA) or azelaic acid' });
+  } else if (gentle) {
+    // the gentle routine's Calm step stays
+  } else if (hasC('texture')) {
+    Object.assign(treat, ['Oily', 'Combination'].includes(p.type)
+      ? { name: 'Treat', why: 'BHA 2–3 nights a week clears clogged pores and smooths bumps.', prod: 'Salicylic acid (BHA)' }
+      : { name: 'Treat', why: 'A gentle acid 2 nights a week smooths rough patches.', prod: 'Lactic acid or PHA' });
+  } else if (hasC('dull') || hasC('pigment')) {
+    Object.assign(treat, { name: 'Treat', why: 'A mild acid once or twice a week lifts dull surface skin and helps marks fade.', prod: hasC('pigment') ? 'Azelaic acid or a gentle AHA' : 'Lactic acid or PHA' });
+  }
+  if (p.sensitive && routineBase(p) !== 'Sensitive') {
     step(pm, 'pm-treat').why += ' Patch test first and start once a week.';
     step(am, 'am-moisturize').prod = 'Fragrance-free ' + step(am, 'am-moisturize').prod.toLowerCase();
   }
@@ -684,13 +797,16 @@ function activeRoutine(p = skinProfile()) {
 
 function habitNotes() {
   const a = getAnswers();
+  if (oldResults()) return [];
+  const ans = (id) => a[qNum(id)];
   const out = [];
-  if (a[4] === 1 || a[4] === 2) out.push(['Evening cleansing', "Going to bed without washing leaves a full day of oil, sunscreen and pollution on your skin until morning. Sixty seconds tonight is the easiest upgrade you'll ever make."]);
-  if (a[4] === 3) out.push(['Evening cleansing', "If you aren't keeping track, it's probably happening more than you think. Tonight, notice."]);
-  if (a[7] !== undefined && a[7] !== 0) out.push(['Daily SPF', 'Sunscreen only works on the days you wear it. Put it next to your toothbrush so it stops being a decision.']);
-  if (a[10] === 1 || a[10] === 2) out.push(['Rest and water', 'No product makes up for short nights. Even an extra hour of sleep and a glass of water tend to show.']);
-  if (a[11] === 0 || a[11] === 1) out.push(['Hands and phone', 'Wipe your phone screen tonight, and every week after. Then catch yourself the next time your hand drifts to your face.']);
-  if (a[6] === 3) out.push(['Your products', "Skin changes with age, seasons and stress. If you've used the same thing for years, check it still suits the skin you have now."]);
+  if (ans('bedtime') === 1 || ans('bedtime') === 2) out.push(['Evening cleansing', "Going to bed without washing leaves a full day of oil, sunscreen and pollution on your skin until morning. Sixty seconds tonight is the easiest upgrade you'll ever make."]);
+  if (ans('bedtime') === 3) out.push(['Evening cleansing', "If you aren't keeping track, it's probably happening more than you think. Tonight, notice."]);
+  if (ans('spf') !== undefined && ans('spf') !== 0) out.push(['Daily SPF', 'Sunscreen only works on the days you wear it. Put it next to your toothbrush so it stops being a decision.']);
+  if (ans('sleep') === 1 || ans('sleep') === 2) out.push(['Rest and water', 'No product makes up for short nights. Even an extra hour of sleep and a glass of water tend to show.']);
+  if (ans('hands') === 0 || ans('hands') === 1) out.push(['Hands and phone', 'Wipe your phone screen tonight, and every week after. Then catch yourself the next time your hand drifts to your face.']);
+  if (ans('react') === 4) out.push(['Your products', "Skin changes with age, seasons and stress. If you've used the same thing for years, check it still suits the skin you have now."]);
+  if (ans('load') === 2 || ans('load') === 3) out.push(['Easing off', 'Strong products most days wear your skin down faster than it can repair. Two or three nights a week is plenty.']);
   return out;
 }
 
@@ -1146,7 +1262,7 @@ function viewChoice() {
   render(`
     <section class="choice">
       <p class="label">Before we begin</p>
-      <h1 class="display mt2">Twelve questions.<br>Two minutes.<br><span class="italic">A clearer picture.</span></h1>
+      <h1 class="display mt2">${NUM_WORDS[TOTAL_Q]} questions.<br>About three minutes.<br><span class="italic">A clearer picture.</span></h1>
       <p class="lede mt3">Answer honestly, not how you wish things were. Your results are only as good as your answers. ${uid() ? 'You can skip any question, and everything' : 'Everything'} saves as you go.</p>
       <div class="stack mt6">
         <a class="btn primary block" href="#/quiz/${firstUnanswered()}">${started ? 'Continue the quiz' : 'Begin the quiz'}</a>
@@ -1261,6 +1377,12 @@ function viewConditions() {
   $('#skip').addEventListener('click', () => { U.set('q10', U.get('q10') || 'skipped'); toResults(); });
 }
 
+function retakeQuiz() {
+  if (!confirm('Retake the quiz? Your previous answers will be cleared.')) return;
+  U.del('answers'); U.del('results'); U.del('q10'); U.set('quizPos', 1);
+  go('#/quiz/1');
+}
+
 /* ---- Results ---- */
 function viewResults({ review = false } = {}) {
   let r = getResults();
@@ -1268,21 +1390,43 @@ function viewResults({ review = false } = {}) {
   if (!r) return go(`#/quiz/${firstUnanswered()}`, true);
   const p = skinProfile();
   const info = TYPE_INFO[r.type];
-  const facts = [...info.facts];
-  const principles = [...info.principles];
-  if (r.sensitive) {
+  let facts = [...info.facts];
+  let principles = [...info.principles];
+  const deep = r.v === QUIZ_FORMAT;
+  const sens = SENSITIVITY[p.sensitivity];
+  const cs = p.concerns.map((c) => CONCERNS[c]).filter(Boolean);
+  if (deep) {
+    // What matters most for this skin first: its concerns, then its sensitivity, then the type.
+    facts = [...cs.map((c) => c.fact), sens.fact, ...facts].filter(Boolean).slice(0, 4);
+    principles = [...cs.map((c) => c.principle), sens.principle, ...principles].filter(Boolean).slice(0, 6);
+  } else if (r.sensitive) {
     facts.splice(3, 1, 'Your skin also shows signs of sensitivity, so gentleness matters as much as type.');
     principles.push(['Because you are also sensitive:', 'patch test new products and favor fragrance-free formulas.']);
   }
+  const profileRows = deep ? [
+    ['Skin type', r.type, TYPE_LINE[r.type]],
+    ['Sensitivity', sens.name, sens.line],
+    ...(cs.length ? cs.map((c, i) => [i ? '' : (cs.length > 1 ? 'Concerns' : 'Concern'), c.name, c.line]) : [['Concerns', 'None stood out', 'Keep doing what you are doing, and protect it.']]),
+  ] : [];
   const notes = conditionNotes(p);
   const habits = habitNotes();
   render(`
     <div class="topbar"><a class="icon-btn" href="${review ? '#/profile' : uid() ? '#/home' : '#/'}" id="resBack" aria-label="Back">${ICON.back}</a><span class="wordmark sm" aria-hidden="true">NARA</span><span style="width:44px"></span></div>
     <section class="reveal">
       <p class="label">Your skin type</p>
-      <h1 class="result-type mt2">${esc(r.label)}</h1>
+      <h1 class="result-type mt2">${esc(deep ? r.type : r.label)}</h1>
+      ${deep ? `<p class="result-tags mt2">${[sens.name, ...cs.map((c) => c.name)].map((t) => `<span>${esc(t)}</span>`).join('')}</p>` : ''}
       <p class="lede mt3">${esc(info.summary)}</p>
     </section>
+
+    ${deep ? `
+    <section class="section">
+      <div class="section-head"><h2 class="h2">Your skin profile</h2></div>
+      <dl class="skin-profile">${profileRows.map(([k, v, line]) => `<div><dt>${esc(k)}</dt><dd><b>${esc(v)}</b><span>${esc(line)}</span></dd></div>`).join('')}</dl>
+    </section>` : `
+    <section class="section">
+      <a class="banner panel" href="#/quiz/1" id="retakeDeep"><span><strong>Nara's quiz now goes deeper</strong><br><span class="small muted">Retake it to see your sensitivity and concerns like dehydration, texture and breakouts.</span></span><span class="arrow" aria-hidden="true">→</span></a>
+    </section>`}
 
     <section class="section">
       <div class="section-head"><h2 class="h2">What to know</h2></div>
@@ -1320,6 +1464,7 @@ function viewResults({ review = false } = {}) {
       <p class="center mt2 small">Already have an account? <a href="#/login">Log in</a></p>`}
     </div>`);
   if (uid()) bindToDashboard();
+  $('#retakeDeep')?.addEventListener('click', (e) => { e.preventDefault(); retakeQuiz(); });
   if (review) $('#resBack').addEventListener('click', (e) => { e.preventDefault(); history.length > 1 ? history.back() : go('#/profile'); });
   else if (uid()) $('#resBack').addEventListener('click', (e) => { if (nudgeMode()) { e.preventDefault(); go('#/nudge'); } });
 }
@@ -1605,7 +1750,7 @@ function productArt(x) {
 }
 function productsSection(p) {
   const exclude = excludedFlags(p);
-  const list = (window.NARA_PRODUCTS[p.type] || []).filter((x) => !x.flags.some((f) => exclude.has(f)));
+  const list = (window.NARA_PRODUCTS[routineBase(p)] || []).filter((x) => !x.flags.some((f) => exclude.has(f)));
   return `
     <section class="panel">
       <div class="panel-head"><h2>Products for ${p.personalized ? `${esc(p.label.toLowerCase())} skin` : 'balanced skin'}</h2><span class="chip">Not sponsored</span></div>
@@ -1646,7 +1791,13 @@ async function viewHome(token) {
 
     ${!p.personalized ? `
     <a class="banner panel" href="#/quiz/${firstUnanswered()}">
-      <span><strong>Finish your skin quiz to personalize your routine</strong><br><span class="small muted">${Object.keys(getAnswers()).length ? `Pick up at question ${firstUnanswered()} of ${TOTAL_Q}.` : 'Twelve questions, two minutes.'}</span></span>
+      <span><strong>Finish your skin quiz to personalize your routine</strong><br><span class="small muted">${Object.keys(getAnswers()).length ? `Pick up at question ${firstUnanswered()} of ${TOTAL_Q}.` : `${NUM_WORDS[TOTAL_Q]} questions, about three minutes.`}</span></span>
+      <span class="arrow" aria-hidden="true">→</span>
+    </a>` : ''}
+
+    ${p.personalized && oldResults() ? `
+    <a class="banner panel" href="#/results/view">
+      <span><strong>Nara's skin quiz now goes deeper</strong><br><span class="small muted">See your sensitivity and concerns like dehydration, texture and breakouts.</span></span>
       <span class="arrow" aria-hidden="true">→</span>
     </a>` : ''}
 
@@ -1866,11 +2017,7 @@ function viewProfile() {
       </ul>
     </section>`, { tabbar: 'profile' });
   $('#back').addEventListener('click', (e) => { e.preventDefault(); history.length > 1 ? history.back() : go('#/home'); });
-  $('#retake').addEventListener('click', () => {
-    if (!confirm('Retake the quiz? Your previous answers will be cleared.')) return;
-    U.del('answers'); U.del('results'); U.del('q10'); U.set('quizPos', 1);
-    go('#/quiz/1');
-  });
+  $('#retake').addEventListener('click', retakeQuiz);
   $('#logout').addEventListener('click', logout);
 }
 
@@ -1941,6 +2088,8 @@ function aiProfile() {
   const routine = adopted ? activeRoutine(p) : buildRoutine({ ...p, conditions: [] });
   return {
     type: p.type, label: p.personalized ? p.label : null, goals: me()?.goals || [],
+    sensitivity: p.personalized ? SENSITIVITY[p.sensitivity].name : null,
+    concerns: p.concerns.map((c) => CONCERNS[c]?.name).filter(Boolean),
     routineSource: adopted ? `their own routine, adopted from their analysis on ${adopted.date}` : "Nara's suggested routine for their skin type",
     routine: {
       am: routine.am.map((st) => ({ name: st.name, product: st.prod, how: st.why, meta: st.meta || '' })),
@@ -2027,15 +2176,15 @@ function analyzeRoutine(photos) {
 
   // Habits from the quiz (neutral when unanswered)
   const hab = [];
-  if (a[7] !== undefined) hab.push([1, 0.6, 0.25, 0][a[7]] ?? 0.5);       // sunscreen
-  if (a[4] !== undefined) hab.push([1, 0.5, 0.15, 0.4][a[4]] ?? 0.5);      // bed without washing
-  if (a[10] !== undefined) hab.push([1, 0.6, 0.2][a[10]] ?? 0.5);          // sleep and water
-  if (a[11] !== undefined) hab.push([0.2, 0.6, 1][a[11]] ?? 0.5);          // touching face
+  if (a[qNum('spf')] !== undefined) hab.push([1, 0.6, 0.25, 0][a[qNum('spf')]] ?? 0.5);       // sunscreen
+  if (a[qNum('bedtime')] !== undefined) hab.push([1, 0.5, 0.15, 0.4][a[qNum('bedtime')]] ?? 0.5);      // bed without washing
+  if (a[qNum('sleep')] !== undefined) hab.push([1, 0.6, 0.2][a[qNum('sleep')]] ?? 0.5);          // sleep and water
+  if (a[qNum('hands')] !== undefined) hab.push([0.2, 0.6, 1][a[qNum('hands')]] ?? 0.5);          // touching face
   const habits = hab.length ? hab.reduce((x, y) => x + y, 0) / hab.length : 0.5;
 
   const bars = [
     ['Consistency', consistency],
-    ['Sun protection', logged ? spf : (a[7] === 0 ? 0.8 : 0.3)],
+    ['Sun protection', logged ? spf : (a[qNum('spf')] === 0 ? 0.8 : 0.3)],
     ['Evening care', evening],
     ['Daily habits', habits],
   ];

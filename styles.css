@@ -857,3 +857,14 @@ html[data-palette="prayer"] { /* Prayer flags */
   --canvas-top: #BDD0E5; --dark-panel: #1F3F63; --photo-dot: #B5483B;
   --ridge: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 60 400 222' preserveAspectRatio='none'%3E%3Cpath fill='%23AFC4B4' d='M0 205 L28 188 L52 196 L80 168 L98 176 L122 146 L138 154 L160 118 L176 128 L200 66 L213 84 L226 76 L246 112 L262 106 L284 136 L304 128 L330 156 L352 148 L378 172 L400 166 L400 300 L0 300 Z'/%3E%3Cpath fill='%239BB3A1' d='M200 66 L213 84 L208 104 L214 126 L201 148 L196 118 L199 96 Z M226 76 L246 112 L238 124 L232 104 Z M160 118 L176 128 L171 146 L163 138 Z M122 146 L138 154 L133 168 Z M284 136 L304 128 L298 146 Z'/%3E%3Cpath fill='%23F8F4E8' d='M200 66 L213 84 L208 88 L204 84 L200 91 L196 85 L191 89 L193 82 Z M226 76 L234 90 L230 92 L227 88 L223 92 L221 86 Z M160 118 L168 123 L164 127 L160 124 L156 128 L157 123 Z'/%3E%3Cpath fill='%2386A794' d='M0 236 L24 222 L50 228 L78 204 L100 214 L126 192 L146 206 L170 194 L192 210 L218 188 L242 204 L268 186 L292 200 L318 190 L344 210 L372 198 L400 214 L400 300 L0 300 Z'/%3E%3Cpath fill='%23F0EAD6' d='M0 268 L36 254 L72 262 L110 244 L148 258 L186 248 L226 262 L262 246 L300 258 L340 250 L400 264 L400 300 L0 300 Z'/%3E%3C/svg%3E");
 }
+
+/* Quiz results: skin type, sensitivity and concerns */
+.result-tags { display: flex; flex-wrap: wrap; gap: var(--s1); }
+.result-tags span { padding: 6px 10px; font-size: 13px; font-weight: 600; background: var(--peach-wash); color: var(--ink); }
+.result-tags span:first-child { background: var(--sky-wash); }
+.skin-profile { margin: 0; border-top: 1px solid var(--ink-16); }
+.skin-profile > div { display: grid; grid-template-columns: 104px 1fr; gap: var(--s2); padding: 14px 0; border-bottom: 1px solid var(--ink-16); }
+.skin-profile dt { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink); opacity: 0.72; padding-top: 3px; }
+.skin-profile dd { margin: 0; display: flex; flex-direction: column; gap: 2px; }
+.skin-profile dd b { font-size: 17px; }
+.skin-profile dd span { font-size: 14px; opacity: 0.8; }

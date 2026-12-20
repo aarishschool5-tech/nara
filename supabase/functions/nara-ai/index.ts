@@ -77,7 +77,9 @@ function profileText(p: Record<string, unknown> = {}) {
     c.today ? `  Today: ${str(c.today, 80)}.` : '',
   ].filter(Boolean).join('\n') : 'Consistency: no check-ins yet.';
   return [
-    `Skin type (from Nara's quiz): ${str(p.label || p.type || 'not known yet', 60)}`,
+    `Skin type (from Nara's quiz): ${str(p.sensitivity ? p.type : (p.label || p.type || 'not known yet'), 60)}`,
+    p.sensitivity ? `Sensitivity: ${str(p.sensitivity, 30)}` : '',
+    `Skin concerns from the quiz: ${list(p.concerns).join(', ') || 'none stood out'}`,
     `Goals: ${list(p.goals).join(', ') || 'none given'}`,
     `The routine they follow in the app (${str(p.routineSource || "Nara's suggested routine", 100)}):`,
     `Morning:\n${steps(r.am).join('\n') || '  n/a'}`,
