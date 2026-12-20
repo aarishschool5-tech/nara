@@ -4,9 +4,11 @@
 // the Claude API with the key that lives only in Supabase's secrets.
 //
 //   POST {mode: "analysis", profile, text, images: [{data, media_type}]}  → {report}
+//   POST {mode: "scan", profile, name, images: [{data, media_type}]}       → {report, scansLeft}
 //   POST {mode: "chat", profile, messages: [{role, text}]}                → {text}
+//   POST {mode: "usage"}                                                   → {plus, scansLeft, analysesLeft}
 //
-// Free plan: one routine analysis, ever. Ask Nara chat needs Plus.
+// Free plan, per calendar month: three product scans and one routine analysis. Ask Nara chat needs Plus.
 // Plus: fair-use caps per calendar month (below), so one account can't run up a huge bill.
 //
 // Secrets (Edge Functions → Secrets):
@@ -25,7 +27,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 const MODEL = Deno.env.get('AI_MODEL')?.trim() || 'claude-opus-5-5';
 // Models that support the server-side refusal fallback ("default" routes by refusal category).
 const FALLBACK_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-opus-5', 'claude-fable-5-2', 'claude-fable-5-1'];
-const LIMITS = { freeAnalyses: 1, plusAnalysesPerMonth: 30, plusChatPerMonth: 300 };
+const LIMITS = { freeAnalysesPerMonth: 1, plusAnalysesPerMonth: 30, freeScansPerMonth: 3, plusScansPerMonth: 300, plusChatPerMonth: 300 };
 const TESTERS = (Deno.env.get('AI_TESTERS') ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 
 const apiKey = Deno.env.get('ANTHROPIC_API_KEY') ?? '';
@@ -198,6 +200,64 @@ const ANALYSIS_TASK = `Analyze this person's current skin care routine: the prod
 - Finish with exactly three next moves, most impactful first.
 Keep every note short and plain-spoken. Write for someone reading on a phone.`;
 
+/* ---------- Product scan ---------- */
+const SCAN_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['product', 'category', 'verdict', 'frequency', 'headline', 'why', 'how_to_use', 'ingredients', 'conflicts', 'confidence'],
+  properties: {
+    product: { type: 'string', description: 'Brand and product name as identified. Prefix with "Likely " if read from an unclear photo. "Unknown product" if it cannot be identified.' },
+    category: { type: 'string', enum: ['cleanser', 'toner', 'essence', 'serum', 'moisturizer', 'sunscreen', 'exfoliant', 'treatment', 'mask', 'eye cream', 'oil', 'mist', 'other'] },
+    verdict: { type: 'string', enum: ['keep', 'limit', 'drop', 'unclear'], description: 'keep: suits their skin, use as labelled. limit: worth using, but only a little (see frequency). drop: works against their skin or routine. unclear: the product or its ingredients could not be read.' },
+    frequency: { type: 'string', description: 'How often and where, e.g. "Daily, morning and night", "2-3 nights a week", "T-zone only, 2 nights a week", "Stop using".' },
+    headline: { type: 'string', description: 'One short sentence verdict for them, under 12 words.' },
+    why: { type: 'string', description: '2-3 sentences: why this verdict for their skin type, sensitivity and concerns.' },
+    how_to_use: { type: 'string', description: 'When (morning or evening), where it goes in their routine, and how much. If verdict is drop, what to use instead.' },
+    ingredients: {
+      type: 'array',
+      description: 'The 4-8 ingredients that matter most: actives, notable hydrators and soothers, and likely irritants such as fragrance or drying alcohol.',
+      items: {
+        type: 'object', additionalProperties: false,
+        required: ['name', 'what', 'effect', 'note'],
+        properties: {
+          name: { type: 'string', description: 'Common name, e.g. "Niacinamide" or "Salicylic acid (BHA)".' },
+          what: { type: 'string', description: 'What it is and does, in under 10 plain words.' },
+          effect: { type: 'string', enum: ['good', 'neutral', 'watch'], description: 'For this person: good, neutral, or watch (could irritate, clog or clash).' },
+          note: { type: 'string', description: 'One short sentence on what it means for their skin specifically.' },
+        },
+      },
+    },
+    conflicts: { type: 'array', items: { type: 'string' }, description: 'Clashes or overlaps with the routine they follow, one short sentence each. Empty if none.' },
+    confidence: { type: 'string', enum: ['high', 'medium', 'low'], description: 'high: ingredient list read from the photo. medium: product identified, ingredients from its published formula. low: unsure what the product is.' },
+  },
+};
+const SCAN_TASK = `Tell this person whether one product suits their skin and the routine they follow.
+- Identify it from the photos (front and/or ingredient list) or the name they typed. Read the ingredient list from the photo when it is visible. If only the front is visible, use the product's published formula as you know it and set confidence to "medium". Formulas change, so never claim more certainty than you have. If you cannot tell what it is, set verdict "unclear" and say what photo would help.
+- Pick the 4-8 ingredients that matter most and say plainly what each one does for their skin type, sensitivity and concerns.
+- Verdict: "keep" if it suits them as labelled; "limit" if it helps but only in small doses (strong acids, retinoids, rich or fragranced products on reactive skin): give the frequency, e.g. "2-3 nights a week"; "drop" if it works against their skin or clashes with their routine, and say what to use instead.
+- Check it against the routine they follow: name any clash (e.g. two exfoliating acids on the same night, retinoid with strong acids) or duplicate.
+Keep every sentence short and plain-spoken. Write for someone reading on a phone.`;
+
+async function runScan(body: Record<string, unknown>) {
+  const name = str(body.name, 200).trim();
+  const imgs = (Array.isArray(body.images) ? body.images : []).slice(0, 2)
+    .filter((i) => typeof i?.data === 'string' && i.data.length < 2_800_000 && /^image\/(jpeg|png|webp)$/.test(i?.media_type))
+    .map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.media_type, data: i.data } }));
+  if (!name && !imgs.length) return fail(400, 'empty', 'Take a photo of the product or type its name.');
+  const content = [
+    ...imgs,
+    { type: 'text', text: `About this person:\n${profileText(body.profile as Record<string, unknown>)}\n\nThe product they're asking about: ${name || '(see photos)'}\n\n${SCAN_TASK}` },
+  ];
+  const { text: out, stop } = await ask({
+    max_tokens: 4000,
+    system: VOICE,
+    output_config: { effort: 'low', format: { type: 'json_schema', schema: SCAN_SCHEMA } },
+    messages: [{ role: 'user', content }],
+  });
+  if (stop === 'max_tokens') throw new Error('That scan ran long. Try again with a clearer photo.');
+  return JSON.parse(out);
+}
+
 /* ---------- Claude call ---------- */
 async function ask(params: Record<string, unknown>) {
   const withFallback = FALLBACK_MODELS.includes(MODEL);
@@ -278,10 +338,30 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const plus = await plusActive(user.id, user.email ?? '');
 
+    if (body.mode === 'usage') {
+      const scans = await getCount(user.id, 'scan', month());
+      const analyses = await getCount(user.id, 'analysis', month());
+      return json({
+        plus,
+        scansLeft: Math.max(0, (plus ? LIMITS.plusScansPerMonth : LIMITS.freeScansPerMonth) - scans),
+        analysesLeft: Math.max(0, (plus ? LIMITS.plusAnalysesPerMonth : LIMITS.freeAnalysesPerMonth) - analyses),
+      });
+    }
+
+    if (body.mode === 'scan') {
+      const used = await getCount(user.id, 'scan', month());
+      if (plus && used >= LIMITS.plusScansPerMonth) return fail(429, 'limit', "You've reached this month's product scans. They reset on the 1st.");
+      if (!plus && used >= LIMITS.freeScansPerMonth) return fail(402, 'limit', "You've used this month's free product scans.");
+      const report = await runScan(body);
+      if (report instanceof Response) return report;
+      await bump(user.id, 'scan', month());
+      return json({ report, plus, scansLeft: Math.max(0, (plus ? LIMITS.plusScansPerMonth : LIMITS.freeScansPerMonth) - used - 1) });
+    }
+
     if (body.mode === 'analysis') {
       if (plus) {
         if (await getCount(user.id, 'analysis', month()) >= LIMITS.plusAnalysesPerMonth) return fail(429, 'limit', "You've reached this month's analyses. They reset on the 1st.");
-      } else if (await getCount(user.id, 'analysis', 'all') >= LIMITS.freeAnalyses) {
+      } else if (await getCount(user.id, 'analysis', month()) >= LIMITS.freeAnalysesPerMonth) {
         return fail(402, 'limit', 'Out of routine analyses.');
       }
       const report = await runAnalysis(body);

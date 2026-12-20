@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.15.0';
+const APP_VERSION = '1.16.0';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -532,6 +532,70 @@ const CONCERNS = {
     principle: ['Protect first, then fade.', 'Daily SPF, then niacinamide, vitamin C or azelaic acid.'] },
 };
 const CONCERN_ORDER = ['barrier', 'dehydrated', 'acne', 'texture', 'dull', 'pigment'];
+
+/* Everyday signs: the things people notice without knowing why. [sign, why it happens] */
+const TYPE_SIGNS = {
+  Oily: [
+    ['Shine by lunchtime, even after washing', 'Your oil glands are simply more active, so oil is back within hours.'],
+    ['Makeup or sunscreen sliding off by afternoon', 'Oil breaks down products sitting on top of it.'],
+    ['Blackheads around your nose and chin', 'Extra oil mixes with dead skin and settles in pores.'],
+  ],
+  Dry: [
+    ['Tight right after washing your face', 'Your skin makes less oil to hold water in, so cleansing leaves it bare.'],
+    ['Flaky patches around your nose or eyebrows', 'Without enough oil, dead skin dries out and lifts instead of shedding.'],
+    ['Foundation that clings to dry spots', 'Makeup settles into rough, dry areas.'],
+  ],
+  Combination: [
+    ['A shiny forehead and nose with tight cheeks', 'Your T-zone has more oil glands than your cheeks.'],
+    ['Products that suit one part of your face but not the other', 'A rich cream can clog your T-zone, while a light gel leaves cheeks thirsty.'],
+    ['Blackheads on your nose, but dry patches elsewhere', 'Two skin types on one face.'],
+  ],
+  Normal: [
+    ['Skin that mostly behaves', 'Oil and water are in balance, which is why it rarely surprises you.'],
+    ['An occasional spot around your period or a stressful week', 'Hormones and stress affect every skin type.'],
+    ['Small changes with the seasons', 'A bit drier in winter, a bit shinier in summer.'],
+  ],
+};
+const SENS_SIGNS = {
+  moderate: [['New products sometimes sting or turn you pink', 'Your skin reacts to some ingredients, often fragrance or strong acids.']],
+  high: [
+    ['Stinging or redness from products other people love', 'Your skin barrier lets irritants in more easily.'],
+    ['Flushing with heat, wind or spicy food', 'Reactive skin responds quickly to temperature and blood-flow changes.'],
+  ],
+};
+const CONCERN_SIGNS = {
+  barrier: [
+    ['Even your usual moisturizer stings', 'A damaged barrier has gaps, so ingredients reach nerves they normally wouldn\'t.'],
+    ['Shiny but tight at the same time', 'The skin makes oil to make up for the water it is losing.'],
+  ],
+  dehydrated: [
+    ['Fine lines that come and go through the day', 'They are water lines, not wrinkles. They fade once skin is hydrated.'],
+    ['Skin that drinks up moisturizer and still feels thirsty', 'It needs water-binding ingredients, not just oil.'],
+  ],
+  acne: [
+    ['Spots in the same places again and again', 'The same pores keep clogging with oil and dead skin.'],
+    ['Marks that stay long after a spot heals', 'Inflammation leaves color behind, especially if spots are picked.'],
+  ],
+  texture: [
+    ['Small bumps you can feel more than see', 'Built-up dead skin and lightly clogged pores.'],
+    ['Makeup that looks patchy or uneven', 'Products catch on rough areas.'],
+  ],
+  dull: [
+    ['Looking tired even after a good night\'s sleep', 'Dead skin on the surface scatters light instead of reflecting it.'],
+    ['A complexion that looks flat in photos', 'Low water and old surface skin both dim your natural glow.'],
+  ],
+  pigment: [
+    ['Dark marks that take months to fade', 'Skin makes extra pigment after inflammation or sun.'],
+    ['Spots that darken again after a sunny day', 'UV keeps restarting pigment production.'],
+  ],
+};
+function skinSigns(p) {
+  const out = [];
+  (p.concerns || []).forEach((c) => (CONCERN_SIGNS[c] || []).forEach((x) => out.push(x)));
+  (SENS_SIGNS[p.sensitivity] || []).forEach((x) => out.push(x));
+  (TYPE_SIGNS[p.type] || []).forEach((x) => out.push(x));
+  return out.slice(0, 7);
+}
 
 /* Routine copy per type: [why, product category] or [name, why, product] */
 const ROUTINE = {
@@ -1421,6 +1485,12 @@ function viewResults({ review = false } = {}) {
 
     ${deep ? `
     <section class="section">
+      <div class="section-head"><h2 class="h2">What this means day to day</h2></div>
+      <p class="muted small" style="margin-bottom:16px">Most people with skin like yours notice some of these.</p>
+      <ul class="signs">${skinSigns(p).map(([a, b]) => `<li><b>${esc(a)}</b><span>${esc(b)}</span></li>`).join('')}</ul>
+    </section>
+
+    <section class="section">
       <div class="section-head"><h2 class="h2">Your skin profile</h2></div>
       <dl class="skin-profile">${profileRows.map(([k, v, line]) => `<div><dt>${esc(k)}</dt><dd><b>${esc(v)}</b><span>${esc(line)}</span></dd></div>`).join('')}</dl>
     </section>` : `
@@ -1449,6 +1519,10 @@ function viewResults({ review = false } = {}) {
       <ol class="principles">${habits.map(([a, b], i) => `<li><span class="n">${pad(i + 1)}</span><span><b>${esc(a)}</b>${esc(b)}</span></li>`).join('')}</ol>
     </section>` : ''}
 
+    ${deep ? resultsRoutine(p) : ''}
+
+    ${deep ? `<div class="section">${productsSection(p, { title: 'Products to start with' })}</div>` : ''}
+
     ${notes.length ? `
     <section class="section">
       <div class="section-head"><h2 class="h2">Adjusted for you</h2></div>
@@ -1467,6 +1541,22 @@ function viewResults({ review = false } = {}) {
   $('#retakeDeep')?.addEventListener('click', (e) => { e.preventDefault(); retakeQuiz(); });
   if (review) $('#resBack').addEventListener('click', (e) => { e.preventDefault(); history.length > 1 ? history.back() : go('#/profile'); });
   else if (uid()) $('#resBack').addEventListener('click', (e) => { if (nudgeMode()) { e.preventDefault(); go('#/nudge'); } });
+}
+
+/* The routine built from their results, shown on the results page before they sign up. */
+function resultsRoutine(p) {
+  const r = buildRoutine(p);
+  const col = (title, list) => `
+    <div class="rr-col">
+      <h3 class="label">${title}</h3>
+      <ol class="rr">${list.map((st) => `<li><b>${esc(st.name)}</b>${st.optional ? '<span class="small muted"> optional</span>' : ''}<span>${esc(st.prod)}</span><span class="muted">${esc(st.why)}</span></li>`).join('')}</ol>
+    </div>`;
+  return `
+    <section class="section">
+      <div class="section-head"><h2 class="h2">Your routine</h2></div>
+      <p class="muted small" style="margin-bottom:16px">Built to work on what you'd notice above, and keep the rest of your skin healthy.</p>
+      <div class="rr-wrap">${col('Morning', r.am)}${col('Evening', r.pm)}</div>
+    </section>`;
 }
 
 function bindToDashboard() {
@@ -1748,12 +1838,20 @@ function productArt(x) {
   };
   return `<svg class="pack" viewBox="0 0 120 140" role="img" aria-label="Illustration of ${esc(x.name)}">${shapes[x.category] || shapes.Treatment}</svg>`;
 }
-function productsSection(p) {
+function productsFor(p) {
   const exclude = excludedFlags(p);
-  const list = (window.NARA_PRODUCTS[routineBase(p)] || []).filter((x) => !x.flags.some((f) => exclude.has(f)));
+  const byConcern = (p.concerns || []).flatMap((c) => (window.NARA_CONCERN_PRODUCTS || {})[c] || []);
+  const seen = new Set();
+  return [...byConcern, ...(window.NARA_PRODUCTS[routineBase(p)] || [])]
+    .filter((x) => !x.flags.some((f) => exclude.has(f)))
+    .filter((x) => !seen.has(x.name) && seen.add(x.name))
+    .slice(0, 8);
+}
+function productsSection(p, { title } = {}) {
+  const list = productsFor(p);
   return `
     <section class="panel">
-      <div class="panel-head"><h2>Products for ${p.personalized ? `${esc(p.label.toLowerCase())} skin` : 'balanced skin'}</h2><span class="chip">Not sponsored</span></div>
+      <div class="panel-head"><h2>${title ? esc(title) : `Products for ${p.personalized ? `${esc(p.label.toLowerCase())} skin` : 'balanced skin'}`}</h2><span class="chip">Not sponsored</span></div>
       <div class="products" role="list">
         ${list.map((x) => `
           <article class="product" role="listitem">
@@ -1801,9 +1899,11 @@ async function viewHome(token) {
       <span class="arrow" aria-hidden="true">→</span>
     </a>` : ''}
 
+    ${scanCard()}
+
     <section class="panel streak" id="streak" aria-label="Streak and consistency"></section>
 
-    ${analysisCard()}
+    ${analysisCard(true)}
 
     <section class="panel">
       <div class="panel-head"><h2>Today's routine</h2>${p.personalized ? '' : '<span class="chip">Starter</span>'}</div>
@@ -2061,12 +2161,20 @@ function pastAnalysesList(limit) {
       <ul class="list past-list">${rows}</ul>
     </section>`;
 }
-const canAnalyze = () => isPlus() || U.get('analysisUses', 0) < FREE_ANALYSES;
+/* Free plan: one routine analysis each calendar month. */
+const monthKey = () => todayKey().slice(0, 7);
+function analysesUsedThisMonth() {
+  const u = U.get('analysisMonth');
+  return u && u.m === monthKey() ? u.n : 0;
+}
+function useAnalysis(n) { U.set('analysisMonth', { m: monthKey(), n: n ?? analysesUsedThisMonth() + 1 }); }
+const canAnalyze = () => isPlus() || analysesUsedThisMonth() < FREE_ANALYSES;
+const nextMonthLabel = () => { const d = new Date(); return fmtDate(dkey(new Date(d.getFullYear(), d.getMonth() + 1, 1)), { month: 'long', day: 'numeric' }); };
 
-function analysisCard() {
+function analysisCard(light) {
   const last = analysisHistory()[0]?.r;
   return `
-    <a class="panel dark feature" href="#/analysis">
+    <a class="panel ${light ? 'feature light' : 'dark feature'}" href="#/analysis">
       <span class="feature-icon">${ICON.spark}</span>
       <span class="grow">
         <span class="feature-title">Current routine analysis</span>
@@ -2379,7 +2487,7 @@ async function viewAnalysis(token, { last = false, past = null } = {}) {
       <section class="panel out">
         <span class="out-icon">${ICON.lock}</span>
         <h1 class="h2">You're out of routine analyses</h1>
-        <p class="muted mt2">Your routine keeps changing, and your analysis should too. Nara Plus gives you unlimited analyses, plus Ask Nara, your personal skin guide.</p>
+        <p class="muted mt2">Your next one is ready on ${nextMonthLabel()}. Your routine keeps changing, and your analysis should too: Nara Plus lets you analyze whenever you like, plus unlimited product scans and Ask Nara.</p>
         <a class="btn primary block mt3" href="#/plus">See Nara Plus</a>
       </section>
       ${pastAnalysesList(3)}`, { tabbar: 'ask' });
@@ -2449,7 +2557,7 @@ async function viewAnalysis(token, { last = false, past = null } = {}) {
       res = await AI.call({ mode: 'analysis', text, images });
     } catch (e) {
       clearInterval(tick);
-      if (e.status === 402) { U.set('analysisUses', FREE_ANALYSES); if (token === routeToken) viewAnalysis(token); return; }
+      if (e.status === 402) { useAnalysis(FREE_ANALYSES); if (token === routeToken) viewAnalysis(token); return; }
       toast(e.status === 401 ? 'Please log in again.' : e.message || "Nara couldn't analyze your routine right now. Try again in a minute.");
       if (token === routeToken) draw();
       return;
@@ -2457,7 +2565,7 @@ async function viewAnalysis(token, { last = false, past = null } = {}) {
     clearInterval(tick);
     const report = { ...res.report, id: Date.now(), date: todayKey(), type: p.personalized ? p.label : null };
     saveAnalysis(report, true);
-    if (!isPlus() && !res.plus) U.set('analysisUses', U.get('analysisUses', 0) + 1);
+    if (!isPlus() && !res.plus) useAnalysis();
     analysisDraft = { text: null, photos: [] };
     if (token !== routeToken) { toast('Your routine analysis is ready.'); return; }
     lis.forEach((li) => li.classList.add('on'));
@@ -2488,9 +2596,195 @@ async function localAnalysis(token, head, bindBack) {
   if (token !== routeToken) return;
   const r = analyzeRoutine(photos);
   saveAnalysis(r, false);
-  if (!isPlus()) U.set('analysisUses', U.get('analysisUses', 0) + 1);
+  if (!isPlus()) useAnalysis();
   render(`${head}<header class="page-head"><h1 class="h1">Your routine, analyzed</h1><p class="sub">${fmtDate(r.date, { weekday: 'long', day: 'numeric', month: 'long' })}</p></header>${analysisReport(r)}`, { tabbar: 'ask' });
   bindBack();
+}
+
+/* ---- Product scanner ----
+   One product at a time: keep it, use it less, or drop it. Free plan: three scans a month (the
+   server keeps the real count; this device's count only keeps the screen honest offline). */
+const FREE_SCANS = 3;
+const SCAN_KEEP = 20;
+let scanDraft = { front: null, back: null, name: '' };
+function scansUsedThisMonth() { const u = U.get('scanMonth'); return u && u.m === monthKey() ? u.n : 0; }
+const scanHistory = () => U.get('scans', []);
+const SCAN_VERDICT = {
+  keep: { label: 'Keep', cls: 'keep' },
+  limit: { label: 'Use sparingly', cls: 'limit' },
+  drop: { label: 'Drop', cls: 'drop' },
+  unclear: { label: "Couldn't tell", cls: 'unclear' },
+};
+function scanCard() {
+  const plus = isPlus();
+  const left = Math.max(0, FREE_SCANS - scansUsedThisMonth());
+  return `
+    <a class="panel dark feature" href="#/scan">
+      <span class="feature-icon">${ICON.camera}</span>
+      <span class="grow">
+        <span class="feature-title">Scan a product</span>
+        <span class="feature-sub">${plus || left === FREE_SCANS ? 'Snap any product. Nara tells you to keep it, use it less, or drop it.' : left ? `Snap any product to see if it suits your skin. ${left} free ${left === 1 ? 'scan' : 'scans'} left this month.` : 'Snap any product to see if it suits your skin.'}</span>
+      </span>
+      <span class="arrow" aria-hidden="true">→</span>
+    </a>`;
+}
+function scanReport(r) {
+  const v = SCAN_VERDICT[r.verdict] || SCAN_VERDICT.unclear;
+  const dot = { good: 'Helps', neutral: 'Neutral', watch: 'Watch' };
+  return `
+    <section class="panel scan-verdict ${v.cls}">
+      <span class="verdict-badge">${v.label}</span>
+      <h2 class="verdict-big">${esc(r.headline)}</h2>
+      <p class="small mt1"><b>${esc(r.product)}</b>${r.category ? ` · ${esc(r.category)}` : ''}</p>
+      ${r.frequency ? `<p class="scan-freq mt2">${esc(r.frequency)}</p>` : ''}
+      <p class="mt2">${esc(r.why)}</p>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>How to use it</h2></div>
+      <p>${esc(r.how_to_use)}</p>
+    </section>
+    ${r.ingredients?.length ? `
+    <section class="panel">
+      <div class="panel-head"><h2>What's inside</h2></div>
+      <ul class="ings">${r.ingredients.map((x) => `
+        <li class="ing-${esc(x.effect)}"><span class="ing-dot" aria-hidden="true"></span><span class="grow"><b>${esc(x.name)}</b> <span class="small muted">${esc(x.what)}</span><span class="block small mt1">${esc(x.note)}</span></span><span class="ing-tag">${dot[x.effect] || ''}</span></li>`).join('')}</ul>
+    </section>` : ''}
+    ${r.conflicts?.length ? `
+    <section class="panel">
+      <div class="panel-head"><h2>With your routine</h2></div>
+      <ul class="plain-list">${r.conflicts.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>
+    </section>` : ''}
+    ${r.confidence === 'low' || r.confidence === 'medium' ? `<p class="note">${r.confidence === 'low' ? "Nara wasn't sure which product this is. A clear photo of the ingredient list gives a better answer." : "Based on this product's published formula. For the most accurate answer, scan the ingredient list too."}</p>` : ''}
+    <p class="fine mt2">${NOT_MEDICAL}</p>`;
+}
+async function viewScan(token, id) {
+  const head = `<div class="topbar"><a class="icon-btn" href="#/home" id="back" aria-label="Back">${ICON.back}</a><span class="label">Product scan</span><span style="width:44px"></span></div>`;
+  const bindBack = () => $('#back').addEventListener('click', (e) => { e.preventDefault(); history.length > 1 ? history.back() : go('#/home'); });
+  const recent = (n) => {
+    const h = scanHistory();
+    if (!h.length) return '';
+    return `
+      <section class="panel">
+        <div class="panel-head"><h2>Recent scans</h2></div>
+        <ul class="list past-list">${h.slice(0, n).map((x) => `
+          <li><a href="#/scan/${x.id}"><span class="verdict-dot ${(SCAN_VERDICT[x.verdict] || SCAN_VERDICT.unclear).cls}" aria-hidden="true"></span><span class="grow"><span class="block">${esc(x.product)}</span><span class="small muted">${esc((SCAN_VERDICT[x.verdict] || SCAN_VERDICT.unclear).label)}${x.frequency && x.verdict === 'limit' ? `, ${esc(x.frequency)}` : ''}</span></span><span class="chev" aria-hidden="true">→</span></a></li>`).join('')}</ul>
+      </section>`;
+  };
+
+  if (id) {
+    const r = scanHistory().find((x) => String(x.id) === String(id));
+    if (!r) return go('#/scan', true);
+    render(`${head}<header class="page-head"><h1 class="h1">Your product, checked</h1><p class="sub">${fmtDate(r.date, { weekday: 'long', day: 'numeric', month: 'long' })}</p></header>${scanReport(r)}
+      <a class="btn primary block mt3" href="#/scan" id="again">Scan another product</a>`, { tabbar: 'home' });
+    return bindBack();
+  }
+
+  const out = () => {
+    render(`${head}
+      <section class="panel out">
+        <span class="out-icon">${ICON.lock}</span>
+        <h1 class="h2">You've used this month's free scans</h1>
+        <p class="muted mt2">Three more arrive on ${nextMonthLabel()}. With Nara Plus you can scan every product on your shelf, any time, and get Ask Nara and unlimited routine analyses too.</p>
+        <a class="btn primary block mt3" href="#/plus">See Nara Plus</a>
+      </section>
+      ${recent(5)}`, { tabbar: 'home' });
+    bindBack();
+  };
+  if (!isPlus() && scansUsedThisMonth() >= FREE_SCANS) return out();
+
+  if (!AI.available()) {
+    render(`${head}<section class="panel out"><span class="out-icon">${ICON.camera}</span><h1 class="h2">Product scans need your Nara account</h1><p class="muted mt2">Log in and connect to the internet to scan a product.</p></section>`, { tabbar: 'home' });
+    return bindBack();
+  }
+
+  const slot = (key, title, hint) => {
+    const x = scanDraft[key];
+    return x
+      ? `<div class="scan-slot has"><img src="${x.url}" alt="${title} photo"><button type="button" class="ana-x" data-k="${key}" aria-label="Remove ${title.toLowerCase()} photo">×</button><span class="scan-slot-t">${title}</span></div>`
+      : `<label class="scan-slot">${ICON.camera}<span class="scan-slot-t">${title}</span><span class="small muted">${hint}</span><input type="file" accept="image/*" data-k="${key}" aria-label="${title} photo: take or choose a photo"></label>`;
+  };
+  const draw = () => {
+    const plus = isPlus();
+    const left = Math.max(0, FREE_SCANS - scansUsedThisMonth());
+    render(`${head}
+      <header class="page-head">
+        <h1 class="h1">Scan a product</h1>
+        <p class="sub">Is it right for your skin? Keep it, use it less, or drop it.</p>
+      </header>
+      <section class="panel">
+        <div class="scan-slots">
+          ${slot('front', 'Front', 'The name and brand')}
+          ${slot('back', 'Ingredients', 'The list on the back')}
+        </div>
+        <p class="small muted mt2">Take a photo or choose one from your library. The ingredient list gives the most accurate answer.</p>
+        <label class="field mt2"><span class="label">Product name (optional)</span>
+          <input class="input mt1" id="scanName" maxlength="120" autocomplete="off" placeholder="e.g. CeraVe Foaming Cleanser" value="${esc(scanDraft.name)}"></label>
+      </section>
+      <button class="btn primary block mt3" id="runScan">Check this product</button>
+      ${plus ? '' : `<p class="center small muted mt2" id="scansLeft">${left} of ${FREE_SCANS} free scans left this month</p>`}
+      <p class="fine mt2">Your photos are sent securely to Nara's AI to check the product and aren't stored. Skin conditions you've shared in Nara are never sent.</p>
+      ${recent(5)}`, { tabbar: 'home' });
+    bindBack();
+    $('#scanName').addEventListener('input', (e) => { scanDraft.name = e.target.value; });
+    $$('.ana-x[data-k]').forEach((b) => b.addEventListener('click', () => { scanDraft[b.dataset.k] = null; draw(); }));
+    $$('.scan-slot input').forEach((inp) => inp.addEventListener('change', async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      try { const blob = await compressImage(f); scanDraft[inp.dataset.k] = { blob, url: blobUrl(blob) }; }
+      catch { toast("That photo couldn't be read. Try another."); }
+      if (token === routeToken) draw();
+    }));
+    $('#runScan').addEventListener('click', run);
+  };
+
+  const run = async () => {
+    const name = scanDraft.name.trim();
+    const photos = [scanDraft.front, scanDraft.back].filter(Boolean);
+    if (!name && !photos.length) { toast('Take a photo of the product or type its name.'); return; }
+    const p = skinProfile();
+    const steps = ['Reading the label', 'Checking each key ingredient', `Matching it to ${p.personalized ? esc(p.label.toLowerCase()) + ' skin' : 'your skin'}`, 'Checking it against your routine'];
+    render(`${head}
+      <section class="panel analyzing" aria-live="polite">
+        <span class="spinner" aria-hidden="true"></span>
+        <h1 class="h2 mt3">Checking your product</h1>
+        <ul class="ticks mt3">${steps.map((t) => `<li>${t}</li>`).join('')}</ul>
+      </section>`, { tabbar: 'home' });
+    bindBack();
+    const lis = $$('.ticks li');
+    let i = 0;
+    const tick = setInterval(() => { if (i < lis.length - 1) lis[i++].classList.add('on'); }, reduceMotion() ? 500 : 2500);
+    let res;
+    try {
+      const images = await Promise.all(photos.map(async (x) => ({ media_type: 'image/jpeg', data: await blobToB64(x.blob) })));
+      res = await AI.call({ mode: 'scan', name, images });
+    } catch (e) {
+      clearInterval(tick);
+      if (e.status === 402) { U.set('scanMonth', { m: monthKey(), n: FREE_SCANS }); if (token === routeToken) out(); return; }
+      toast(e.status === 401 ? 'Please log in again.' : e.message || "Nara couldn't check that product right now. Try again in a minute.");
+      if (token === routeToken) draw();
+      return;
+    }
+    clearInterval(tick);
+    const r = { ...res.report, id: Date.now(), date: todayKey() };
+    U.set('scans', [r, ...scanHistory()].slice(0, SCAN_KEEP));
+    if (!res.plus) U.set('scanMonth', { m: monthKey(), n: typeof res.scansLeft === 'number' ? FREE_SCANS - res.scansLeft : scansUsedThisMonth() + 1 });
+    scanDraft = { front: null, back: null, name: '' };
+    if (token !== routeToken) { toast('Your product check is ready.'); return; }
+    lis.forEach((li) => li.classList.add('on'));
+    await wait(reduceMotion() ? 50 : 300);
+    if (token === routeToken) go(`#/scan/${r.id}`, true);
+  };
+
+  draw();
+  // The server holds the real count; refresh it quietly for free accounts.
+  if (!isPlus()) AI.call({ mode: 'usage' }).then((u) => {
+    if (!u || u.plus || typeof u.scansLeft !== 'number') return;
+    U.set('scanMonth', { m: monthKey(), n: FREE_SCANS - u.scansLeft });
+    const el = $('#scansLeft');
+    if (token !== routeToken) return;
+    if (u.scansLeft <= 0) return out();
+    if (el) el.textContent = `${u.scansLeft} of ${FREE_SCANS} free scans left this month`;
+  }).catch(() => {});
 }
 
 /* ---- Ask tab ---- */
@@ -2512,7 +2806,8 @@ function viewAsk() {
       <h1 class="h1">Ask Nara</h1>
       <p class="sub">A personal guide that knows your routine</p>
     </header>
-    ${analysisCard()}`;
+    ${scanCard()}
+    ${analysisCard(true)}`;
 
   if (!plus) {
     render(`${head}
@@ -2797,12 +3092,13 @@ function applyStreakFreeze() {
 /* ---- Paywall / membership ---- */
 const PLUS_PERKS = [
   ['Ask Nara', 'Your personal skin guide. Ask about your routine, an ingredient, or something you saw online.'],
+  ['Unlimited product scans', 'Snap any product and know straight away: keep it, use it less, or drop it.'],
   ['Unlimited routine analyses', 'Snap your products whenever your routine changes and see how they work together.'],
   ['Your products in your routine', 'Snap your bottles and they appear in your routine, ready to check off.'],
   ['Streak freeze', 'Miss a day, keep your streak. Two freezes every month, used automatically.'],
   ['Your palette', 'Rhododendron, Prayer flags or Dusk: new colors across the whole app.'],
 ];
-const PLUS_SOON = ['Product check', 'Ingredient conflict checker'];
+const PLUS_SOON = ['Ingredient conflict checker'];
 
 function viewPlus(sub) {
   const back = () => $('#back').addEventListener('click', (e) => { e.preventDefault(); history.length > 1 ? history.back() : go('#/ask'); });
@@ -3117,7 +3413,7 @@ function viewSettings() {
       Plus.changed(was);
       if (!e.target.checked) toast('Back to the free plan.');
     });
-    $('#resetAnalysis').addEventListener('click', () => { U.del('analysisUses'); toast('Routine analysis uses reset.'); });
+    $('#resetAnalysis').addEventListener('click', () => { U.del('analysisUses'); U.del('analysisMonth'); U.del('scanMonth'); toast('Analysis and scan counters reset on this device.'); });
   }
   $('#logout').addEventListener('click', logout);
 }
@@ -3395,6 +3691,8 @@ function route() {
   if (path === '/plus') return viewPlus();
   if (path === '/plus/welcome') return viewPlus('welcome');
   if ((m = path.match(/^\/add-product\/(am|pm)$/))) return viewAddProduct(m[1]);
+  if (path === '/scan') return viewScan(token);
+  if ((m = path.match(/^\/scan\/(\d+)$/))) return viewScan(token, m[1]);
   if (path === '/analysis') return viewAnalysis(token);
   if (path === '/analysis/last') return viewAnalysis(token, { last: true });
   if (path === '/analysis/past') return viewAnalysis(token, { past: 'all' });

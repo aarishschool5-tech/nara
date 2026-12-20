@@ -46,3 +46,32 @@ window.NARA_PRODUCTS = {
     { category: 'SPF', name: 'EltaMD UV Clear Broad-Spectrum SPF 46', ingredients: ['Zinc oxide', 'Niacinamide'], why: 'Mineral-based, fragrance-free and lightweight.', flags: [] },
   ],
 };
+
+/* Products for each concern from the quiz. Shown before the skin-type picks on the results page and
+ * the dashboard, so the first suggestions target the problems the person actually has. */
+window.NARA_CONCERN_PRODUCTS = {
+  barrier: [
+    { category: 'Treatment', name: 'La Roche-Posay Cicaplast Baume B5', ingredients: ['Panthenol', 'Madecassoside', 'Shea butter'], why: 'A thick, soothing balm that helps a stressed barrier recover.', flags: [] },
+    { category: 'Moisturizer', name: 'CeraVe Moisturizing Cream', ingredients: ['Ceramides', 'Hyaluronic acid', 'Petrolatum'], why: 'Fragrance-free ceramides to rebuild what over-exfoliating stripped away.', flags: [] },
+  ],
+  dehydrated: [
+    { category: 'Serum', name: 'The Ordinary Hyaluronic Acid 2% + B5', ingredients: ['Hyaluronic acid', 'Panthenol'], why: 'Pulls water into the skin. Apply to damp skin, then moisturize.', flags: [] },
+    { category: 'Serum', name: 'Hada Labo Gokujyun Premium Hyaluronic Lotion', ingredients: ['Hyaluronic acid', 'Glycerin'], why: 'A watery hydrating lotion you can layer two or three times.', flags: [] },
+  ],
+  acne: [
+    { category: 'Treatment', name: "Paula's Choice 2% BHA Liquid Exfoliant", ingredients: ['Salicylic acid', 'Green tea'], why: 'Works inside pores to clear the build-up behind breakouts. 2–3 nights a week.', flags: ['acid'] },
+    { category: 'Treatment', name: 'The Ordinary Azelaic Acid Suspension 10%', ingredients: ['Azelaic acid'], why: 'Calms breakouts and redness, and helps marks fade. Gentle enough for sensitive skin.', flags: [] },
+  ],
+  texture: [
+    { category: 'Treatment', name: 'The Ordinary Lactic Acid 5% + HA', ingredients: ['Lactic acid', 'Hyaluronic acid'], why: 'A mild acid that smooths rough patches. Start twice a week.', flags: ['acid'] },
+    { category: 'Treatment', name: "Paula's Choice 2% BHA Liquid Exfoliant", ingredients: ['Salicylic acid', 'Green tea'], why: 'Clears the clogged pores behind small bumps.', flags: ['acid'] },
+  ],
+  dull: [
+    { category: 'Serum', name: 'La Roche-Posay Pure Vitamin C10 Serum', ingredients: ['Vitamin C', 'Salicylic acid', 'Neurosensine'], why: 'Brightens and defends against daily UV and pollution. Mornings, before SPF.', flags: ['acid'] },
+    { category: 'Treatment', name: 'The Ordinary Lactic Acid 5% + HA', ingredients: ['Lactic acid', 'Hyaluronic acid'], why: 'Lifts the dull surface layer once or twice a week.', flags: ['acid'] },
+  ],
+  pigment: [
+    { category: 'Serum', name: 'Good Molecules Discoloration Correcting Serum', ingredients: ['Tranexamic acid', 'Niacinamide'], why: 'Targets dark marks without strong acids.', flags: [] },
+    { category: 'Treatment', name: 'The Ordinary Azelaic Acid Suspension 10%', ingredients: ['Azelaic acid'], why: 'Helps marks left by breakouts fade over time.', flags: [] },
+  ],
+};
