@@ -243,7 +243,7 @@ legend { padding: 0; }
   border: var(--line); background: transparent; font-size: 16px;
   transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
 }
-.option:hover { background: var(--ink-04); }
+@media (hover: hover) { .option:hover { background: var(--ink-04); } }
 .option:active { transform: scale(0.995); }
 .option[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
 .option .tick { width: 10px; height: 10px; border: 1px solid currentColor; flex: 0 0 10px; }
@@ -819,9 +819,6 @@ html.canvas, html.canvas body { background: linear-gradient(180deg, var(--canvas
 .step:has(input:checked) { background: var(--sage-wash); }
 .progress { height: 4px; }
 .progress > i { background: linear-gradient(90deg, var(--sky), var(--peach), var(--rose)); }
-.option:hover { background: var(--peach-wash); }
-.option[aria-pressed="true"] { background: var(--sage); color: var(--ink); }
-.option[aria-pressed="true"] .tick { background: var(--ink); }
 .fact { border-color: transparent; }
 .fact:nth-child(4n+1) { background: var(--sky-wash); }
 .fact:nth-child(4n+2) { background: var(--sage-wash); }
