@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.16.4';
+const APP_VERSION = '1.17.0';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -111,6 +111,7 @@ const SB = {
   signIn(email, password) { return this.req('/auth/v1/token', { query: '?grant_type=password', body: { email, password } }); },
   recover(email) { return this.req('/auth/v1/recover', { query: `?redirect_to=${encodeURIComponent(this.redirectTo())}`, body: { email } }); },
   getUser(token) { return this.req('/auth/v1/user', { method: 'GET', token }); },
+  async updateData(data) { return this.req('/auth/v1/user', { method: 'PUT', token: await this.token(), body: { data } }); },
   async updatePassword(password) { return this.req('/auth/v1/user', { method: 'PUT', token: await this.token(), body: { password } }); },
   async signOut() { try { await this.req('/auth/v1/logout', { token: await this.token() }); } catch {} LS.del('auth'); },
   async deleteAccount() { return this.req('/rest/v1/rpc/delete_user', { token: await this.token(), body: {} }); },
@@ -135,6 +136,7 @@ function ensureLocalProfile(user) {
   all[user.id] = {
     id: user.id, email, remote: true, ageConfirmed13: true,
     firstName: pending?.firstName || cur.firstName || user.user_metadata?.first_name || 'there',
+    launchEmail: !!user.user_metadata?.launch_email,
     dob: pending?.dob || cur.dob || null,
     goals: pending?.goals || cur.goals || [],
     createdAt: cur.createdAt || user.created_at || new Date().toISOString(),
@@ -1009,7 +1011,7 @@ function viewSplash() {
 }
 
 /* ---- Sign up ---- */
-let signupDraft = { firstName: '', email: '', dob: '', goals: [], agree: false };
+let signupDraft = { firstName: '', email: '', dob: '', goals: [], agree: false, launchEmail: false };
 const GOALS = ['Clearer skin', 'Hydration', 'Even tone', 'Anti-aging', 'Calm sensitivity'];
 
 function ageFrom(dob) {
@@ -1032,6 +1034,7 @@ function viewSignup() {
       <p class="lede">Create a free account to keep your results and get a daily routine made for your skin.</p>
     </header>
     <form id="f" class="mt4" novalidate>
+      ${launchBanner('signup')}
       <div id="formErr" class="form-error" role="alert" hidden></div>
       <label class="field"><span class="label">First name</span>
         <input class="input" name="firstName" autocomplete="given-name" required maxlength="40" value="${esc(d.firstName)}"></label>
@@ -1063,6 +1066,7 @@ function viewSignup() {
     signupDraft = {
       firstName: f.firstName.value, email: f.email.value, dob: f.dob.value, agree: f.agree.checked,
       goals: $$('input[name=goals]:checked', f).map((i) => i.value),
+      launchEmail: !!f.launchEmail?.checked,
     };
   };
   f.addEventListener('input', saveDraft);
@@ -1088,23 +1092,25 @@ function viewSignup() {
     if (age < 13) return fail('Sorry — you need to be 13 or older to use Nara.', 'dob');
     if (!f.agree.checked) return fail('Please agree to the Terms and Privacy Notice to continue.', 'agree');
     const goals = signupDraft.goals;
+    const launchEmail = !!signupDraft.launchEmail;
     const btn = $('button[type=submit]', f);
     const busy = (on) => { btn.disabled = on; btn.textContent = on ? 'Creating…' : 'Create account'; };
     busy(true);
     try {
       if (SB.on) {
         // Only the first name and an "is 13+" flag go to Supabase. Date of birth and goals stay on this device.
-        const res = await SB.signUp(email, pw, { first_name: firstName, age_confirmed_13: true });
+        const res = await SB.signUp(email, pw, { first_name: firstName, age_confirmed_13: true, ...(launchEmail ? { launch_email: true } : {}) });
         const user = res.user || res;
         if (!res.access_token && Array.isArray(user.identities) && user.identities.length === 0) {
           busy(false); return fail('An account with this email already exists. Try logging in.', 'email');
         }
         LS.set(`pending:${email}`, { firstName, dob, goals });
-        signupDraft = { firstName: '', email: '', dob: '', goals: [], agree: false };
+        signupDraft = { firstName: '', email: '', dob: '', goals: [], agree: false, launchEmail: false };
         if (!res.access_token) return viewCheckEmail(email); // email confirmation is switched on
         SB.saveSession(res);
         ensureLocalProfile(user);
         adoptGuest();
+        if (launchEmail) U.set('launchEmail', true);
       } else {
         const all = accounts();
         if (Object.values(all).some((a) => a.email === email)) { busy(false); return fail('An account with this email already exists on this device. Try logging in.', 'email'); }
@@ -1118,8 +1124,59 @@ function viewSignup() {
         adoptGuest();
       }
     } catch (e2) { busy(false); return fail(authMessage(e2)); }
-    signupDraft = { firstName: '', email: '', dob: '', goals: [], agree: false };
+    signupDraft = { firstName: '', email: '', dob: '', goals: [], agree: false, launchEmail: false };
     go(U.get('results') ? '#/nudge' : '#/intro', true);
+  });
+}
+
+/* ---- Before the App Store launch: the website says the app is coming ----
+   Web only. Once CFG.APP_STORE_URL is set, the banner becomes a "Get the app" link instead.
+   "Email me when it launches" is opt-in, saved on the Supabase account (user metadata
+   launch_email), so the list can be exported with one query. */
+const launchMode = () => !isNative() && SB.on;
+const launchOptedIn = () => { const v = U.get('launchEmail'); return v === undefined || v === null ? !!me()?.launchEmail : !!v; };
+async function setLaunchOptIn(on) {
+  U.set('launchEmail', on);
+  try { await SB.updateData({ launch_email: on }); }
+  catch { U.set('launchEmail', !on); toast("Couldn't save that. Check your connection and try again."); return false; }
+  return true;
+}
+function launchBanner(where) {
+  if (!launchMode()) return '';
+  const appUrl = CFG.APP_STORE_URL;
+  if (appUrl) return isIOS() ? `
+    <a class="panel launch" href="${esc(appUrl)}" target="_blank" rel="noopener">
+      <span class="label">Now on the App Store</span>
+      <span class="launch-title">Get the Nara app</span>
+      <span class="small">Log in with this account. Everything you saved here is waiting.</span>
+    </a>` : '';
+  if (where === 'home' && U.get('launchHidden')) return '';
+  const opt = where === 'signup'
+    ? `<label class="check mt2"><input type="checkbox" name="launchEmail" ${signupDraft.launchEmail ? 'checked' : ''}><span class="box" aria-hidden="true"></span><span>Email me when the app is live</span></label>`
+    : launchOptedIn()
+      ? `<p class="small mt2 launch-ok">We'll email you when it's live.</p>`
+      : `<label class="check mt2"><input type="checkbox" id="launchOpt"><span class="box" aria-hidden="true"></span><span>Email me when the app is live</span></label>`;
+  return `
+    <section class="panel launch" aria-label="The Nara app">
+      ${where === 'home' ? '<button type="button" class="launch-x" id="launchX" aria-label="Hide this">×</button>' : ''}
+      <p class="label">Coming soon</p>
+      <h2 class="launch-title">Nara is coming to the App Store</h2>
+      <p class="small mt1">Your account and everything you save here carry over to the app.</p>
+      ${opt}
+      ${where === 'home' && isIOS() && !isStandalone() ? '<p class="small muted mt2">Until then, tap <b>Share</b> in Safari, then <b>Add to Home Screen</b>, to open Nara full-screen and get reminders.</p>' : ''}
+    </section>`;
+}
+function bindLaunchBanner() {
+  $('#launchX')?.addEventListener('click', () => { U.set('launchHidden', true); $('.panel.launch')?.remove(); });
+  $('#launchOpt')?.addEventListener('change', async (e) => {
+    e.target.disabled = true;
+    if (await setLaunchOptIn(true)) {
+      toast("Done. We'll email you when the app is live.");
+      const el = $('.panel.launch'); if (el) { el.outerHTML = launchBanner('home'); bindLaunchBanner(); }
+      return;
+    }
+    else e.target.checked = false;
+    e.target.disabled = false;
   });
 }
 
@@ -1246,7 +1303,7 @@ function viewPrivacy() {
     <div class="topbar"><a class="icon-btn" href="${back}" aria-label="Back" id="back">${ICON.back}</a><span class="label">Privacy Notice</span><span style="width:44px"></span></div>
     <article class="prose">
       <h1 class="h1">Terms &amp; Privacy Notice</h1>
-      <p class="lede mt2">Nara is a prototype. ${SB.on ? 'Your account and Nara data are saved securely so you can log in on any device. Your skin conditions and photos stay on this device.' : 'Everything you share stays on this device.'}</p>
+      <p class="lede mt2">${SB.on ? 'Your account and Nara data are saved securely so you can log in on any device. Your skin conditions and photos stay on this device.' : 'Everything you share stays on this device.'}</p>
       <h2>What we collect</h2>
       <ul>
         ${SB.on ? `
@@ -1266,7 +1323,7 @@ function viewPrivacy() {
         ? "<p>Your account, your Nara data and any reminder settings are stored with Supabase, protected so that only you can read them. Skin conditions and photos are stored only on this device, in local storage and IndexedDB, and are never uploaded. Nara has no analytics, no trackers and no third-party scripts.</p>"
         : "<p>Only on this device, in your browser's local storage and IndexedDB. Nara has no server, no analytics, no trackers and no third-party scripts. Nothing is uploaded, ever.</p>"}
       <h2>Why</h2>
-      <p>Solely to personalize your routine, products and progress view.</p>
+      <p>Solely to personalize your routine, products and progress view${SB.on ? ", and, only if you asked for it, to email you once when the Nara app launches" : ""}.</p>
       <h2>Sharing</h2>
       <p>Nothing is shared or sold. ${SB.on ? 'Supabase processes your account details only to sign you in, send reminders you asked for and keep your subscription status. Apple, RevenueCat and Stripe process payments if you subscribe. Your health information and photos never leave your device.' : 'There is no one to share it with: the data never leaves your device.'}</p>
       <h2>How to delete it</h2>
@@ -1932,6 +1989,7 @@ async function viewHome(token) {
       <span class="arrow" aria-hidden="true">→</span>
     </a>` : ''}
 
+    ${launchBanner('home')}
     ${scanCard()}
 
     <section class="panel streak" id="streak" aria-label="Streak and consistency"></section>
@@ -1953,6 +2011,7 @@ async function viewHome(token) {
   `, { tabbar: 'home' });
   const redrawStreak = mountStreak($('#streak'), photoDates);
   mountRoutine($('#routine'), redrawStreak);
+  bindLaunchBanner();
   bindCapture(() => route());
   Push.sync();
 }
@@ -3370,7 +3429,7 @@ function viewSettings() {
     ${SB.on && SB.session() ? `
     <section class="panel">
       <div class="panel-head"><h2>Account</h2></div>
-      <dl class="kv"><dt>Signed in as</dt><dd>${esc(SB.session().user.email)}</dd><dt>Sign-in</dt><dd>Supabase</dd></dl>
+      <dl class="kv"><dt>Signed in as</dt><dd>${esc(SB.session().user.email)}</dd><dt>Sign-in</dt><dd>Email and password</dd></dl>
     </section>` : ''}
 
     <section class="panel" id="reminders">
@@ -3383,6 +3442,7 @@ function viewSettings() {
       <p class="small muted" style="margin-bottom:16px">${SB.on ? 'Your skin data, photos and check-ins are stored on this device only.' : 'Everything Nara knows about you is stored on this device only.'}</p>
       <ul class="list">
         <li><a href="#/privacy">Privacy Notice <span class="chev">→</span></a></li>
+        ${launchMode() && !CFG.APP_STORE_URL ? `<li><label class="check grow launch-set"><input type="checkbox" id="launchSet" ${launchOptedIn() ? 'checked' : ''}><span class="box" aria-hidden="true"></span><span>Email me when the app launches<br><span class="small muted">One email when Nara is on the App Store. Nothing else.</span></span></label></li>` : ''}
         <li><button id="withdraw" ${hasHealth ? '' : 'disabled aria-disabled="true" style="opacity:.45"'}>
           <span>Withdraw consent and delete health info<br><span class="small muted">${hasHealth ? 'Removes your skin conditions only.' : 'No health information is stored.'}</span></span><span class="chev">→</span></button></li>
         <li><button id="wipe"><span>Delete all my data<br><span class="small muted">${SB.on ? 'Your account, answers, check-ins and photos.' : 'Profile, answers, check-ins and photos.'} Logs you out.</span></span><span class="chev">→</span></button></li>
@@ -3409,6 +3469,12 @@ function viewSettings() {
     toast('Checking…');
     try { await swReg.update(); toast(swReg.installing || swReg.waiting ? 'Update found. Reloading…' : `You are on the newest version (${APP_VERSION}).`); }
     catch { toast('Offline. Nara will check again next time.'); }
+  });
+  $('#launchSet')?.addEventListener('change', async (e) => {
+    const on = e.target.checked; e.target.disabled = true;
+    if (await setLaunchOptIn(on)) { toast(on ? "We'll email you when the app is live." : "You won't get the launch email."); }
+    else e.target.checked = !on;
+    e.target.disabled = false;
   });
   $('#withdraw').addEventListener('click', () => {
     if (!getConditions()) return;

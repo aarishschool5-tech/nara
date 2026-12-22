@@ -28,4 +28,6 @@ window.NARA_CONFIG = {
 
   // Where the website lives. The iPhone app opens Terms, Privacy and Support from here.
   SITE_URL: 'https://aarishschool5-tech.github.io/nara/',
+  // The App Store page, once Nara is live. Until then the website shows "coming soon".
+  APP_STORE_URL: '',
 };
