@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.17.0';
+const APP_VERSION = '1.17.1';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -348,7 +348,7 @@ const QUIZ_VERSION = 2;
 const QUIZ_FORMAT = 3;
 const QUESTIONS = [
   { id: 'bare', q: 'Be honest: when did you last see your skin with nothing on it? Wash your face, wait 30 minutes, apply nothing. How does it feel?',
-    r: 'Most people cover their skin before it ever gets a say. You may not actually know what yours is doing.',
+    r: 'Many of us cover our skin before it ever gets a say. You may not actually know what yours is doing.',
     o: [['Tight and dry all over', { Dry: 2 }], ['Shiny all over', { Oily: 2 }], ['Shiny on my forehead and nose, fine elsewhere', { Combination: 2 }],
       ['Shiny, but tight underneath', { Oily: 1, Combination: 1, dehyd: 2 }], ['Comfortable, nothing to report', { Normal: 2 }], ['Itchy, stinging or red', { sens: 2, barrier: 1 }]] },
   { id: 'tissue', q: 'Around midday, press a tissue to your forehead, nose and cheeks. What would it pick up?',
@@ -367,7 +367,7 @@ const QUESTIONS = [
     r: "Spots you've stopped counting still count.",
     o: [['Hardly any', {}], ['A few, around my period or stressful weeks', { acne: 1 }], ['Some most weeks', { acne: 3, Oily: 1 }], ['Lots, including deep or painful ones', { acne: 4, Oily: 1 }]] },
   { id: 'feel', multi: true, none: [4], q: 'Run your fingertips across your cheeks and around your nose. What do you feel?',
-    r: 'Texture builds so slowly that most people stop seeing it. Your fingertips have not stopped noticing.',
+    r: 'Texture builds so slowly that it is easy to stop seeing it. Your fingertips have not stopped noticing.',
     o: [['Rough or flaky patches', { Dry: 2, texture: 1 }], ["Tiny bumps that aren't spots", { texture: 2 }], ['Smooth in some places, rough in others', { Combination: 1, Dry: 1, texture: 1 }],
       ['Smooth, a little slick', { Oily: 1 }], ['Smooth and even', { Normal: 1 }]] },
   { id: 'glow', multi: true, none: [0], q: 'Look at your face in daylight, late in the day. What is the honest description?',
@@ -1039,7 +1039,8 @@ function viewSignup() {
       <label class="field"><span class="label">First name</span>
         <input class="input" name="firstName" autocomplete="given-name" required maxlength="40" value="${esc(d.firstName)}"></label>
       <label class="field"><span class="label">Email</span>
-        <input class="input" name="email" type="email" autocomplete="email" inputmode="email" required value="${esc(d.email)}"></label>
+        <input class="input" name="email" type="email" autocomplete="email" inputmode="email" required value="${esc(d.email)}" aria-describedby="emailHint">
+        <p class="hint" id="emailHint">To sign in and for account emails like password resets. No marketing unless you ask for it.</p></label>
       <label class="field"><span class="label">Password</span>
         <input class="input" name="password" type="password" autocomplete="new-password" required minlength="8" aria-describedby="pwHint">
         <p class="hint" id="pwHint">At least 8 characters.</p></label>
@@ -1054,7 +1055,7 @@ function viewSignup() {
       </fieldset>
       <label class="check mt3">
         <input type="checkbox" name="agree" required ${d.agree ? 'checked' : ''}><span class="box" aria-hidden="true"></span>
-        <span>I agree to the <a href="#/privacy">Terms and Privacy Notice</a>.</span>
+        <span>I agree to the <a href="${pageUrl('terms.html')}" target="_blank" rel="noopener">Terms of Use</a> and <a href="${pageUrl('privacy.html')}" target="_blank" rel="noopener">Privacy Policy</a>.</span>
       </label>
       <button class="btn primary block mt3" type="submit">Create account</button>
       ${privacyLine('mt2')}
@@ -1090,7 +1091,7 @@ function viewSignup() {
     const age = ageFrom(dob);
     if (isNaN(age) || age > 120 || new Date(dob) > new Date()) return fail('Please enter a valid date of birth.', 'dob');
     if (age < 13) return fail('Sorry — you need to be 13 or older to use Nara.', 'dob');
-    if (!f.agree.checked) return fail('Please agree to the Terms and Privacy Notice to continue.', 'agree');
+    if (!f.agree.checked) return fail('Please agree to the Terms of Use and Privacy Policy to continue.', 'agree');
     const goals = signupDraft.goals;
     const launchEmail = !!signupDraft.launchEmail;
     const btn = $('button[type=submit]', f);
@@ -1299,45 +1300,34 @@ function viewLogin() {
 /* ---- Privacy notice ---- */
 function viewPrivacy() {
   const back = uid() ? '#/settings' : guestResults() ? '#/signup' : '#/';
+  const local = !SB.on;
   render(`
     <div class="topbar"><a class="icon-btn" href="${back}" aria-label="Back" id="back">${ICON.back}</a><span class="label">Privacy Notice</span><span style="width:44px"></span></div>
     <article class="prose">
-      <h1 class="h1">Terms &amp; Privacy Notice</h1>
-      <p class="lede mt2">${SB.on ? 'Your account and Nara data are saved securely so you can log in on any device. Your skin conditions and photos stay on this device.' : 'Everything you share stays on this device.'}</p>
-      <h2>What we collect</h2>
-      <ul>
-        ${SB.on ? `
-        <li><b>Account (stored with Supabase, our sign-in provider):</b> your email, first name, a confirmation that you are 13 or older, and your password, which Supabase stores only as a one-way hash.</li>
-        <li><b>Reminders (only if you turn them on, stored with Supabase):</b> a push address for this device, your reminder times and your time zone. Reminder messages contain no personal or health information.</li>
-        <li><b>Profile details on this device:</b> date of birth (only to confirm you are 13+) and optional skin goals.</li>` : `
-        <li><b>Profile:</b> first name, email, a salted hash of your password (never the password itself), date of birth (only to confirm you are 13+), and optional skin goals.</li>`}
-        ${SB.on ? '<li><b>Ask Nara and routine analysis (only when you use them):</b> your question, or the product photos and list you add, together with your skin type, goals and routine, are sent securely to Anthropic (the maker of the Claude AI) to write the answer. They are not stored by Nara, and your skin conditions are never sent. Your chat history is saved with your Nara data.</li>' : ''}
-        ${SB.on ? '<li><b>Nara Plus (only if you subscribe, stored with Supabase):</b> whether your subscription is active, your plan and its renewal date. Payments are handled by Apple on iPhone, or by RevenueCat and Stripe on the web. Nara never sees your card details.</li>' : ''}
-        <li><b>Quiz answers</b> and the skin type result calculated from them.</li>
-        ${SB.on ? '<li><b>Your Nara data (stored with Supabase, so you can log in on any device):</b> skin goals, quiz answers and result, check-ins and streaks, the names of products you add, routine analyses, Ask Nara chats and settings. Only you can read it. Skin conditions and photos are not included.</li>' : ''}
-        <li><b>Optional skin conditions</b>, only if you give separate consent. This is health information.</li>
-        <li><b>Optional photos</b>: daily skin photos, and pictures of your own products if you add them, plus your routine check-ins and streaks.</li>
-      </ul>
-      <h2>Where it is stored</h2>
-      ${SB.on
-        ? "<p>Your account, your Nara data and any reminder settings are stored with Supabase, protected so that only you can read them. Skin conditions and photos are stored only on this device, in local storage and IndexedDB, and are never uploaded. Nara has no analytics, no trackers and no third-party scripts.</p>"
-        : "<p>Only on this device, in your browser's local storage and IndexedDB. Nara has no server, no analytics, no trackers and no third-party scripts. Nothing is uploaded, ever.</p>"}
+      <h1 class="h1">Privacy at a glance</h1>
+      ${local ? `
+      <p class="lede mt2">Everything you share stays on this device, in your browser's storage. Nara has no server, no analytics and no trackers.</p>` : `
+      <p class="lede mt2">A short summary. The <a href="${pageUrl('privacy.html')}" target="_blank" rel="noopener">Privacy Policy</a> and <a href="${pageUrl('terms.html')}" target="_blank" rel="noopener">Terms of Use</a> are the full versions.</p>
+      <h2>Saved to your account</h2>
+      <p>So you can log in on any device: your email, first name, skin goals, quiz answers and skin profile, check-ins and streaks, the names of products you add, saved scans and analyses, Ask Nara chats (cleared after 24 hours) and your settings. Only you can read them.</p>
+      <h2>Kept on this device only</h2>
+      <p>Your skin conditions (health information, only with your consent), your date of birth, your daily skin photos and the photos of products in your routine.</p>
+      <h2>Sent to our AI provider, only when you use it</h2>
+      <p>When you use Ask Nara, a product scan or a routine analysis, your message or the photos and list you add, with your skin type, goals and routine, go to Anthropic (the maker of Claude) to write the answer. Nara doesn't keep the photos. Anthropic doesn't use them to train its models and keeps them only for a limited time under its business terms. Your skin conditions are never sent.</p>
+      <h2>Payments</h2>
+      <p>Apple, or RevenueCat and Stripe for card payments, handle Nara Plus. Nara never sees your card details.</p>
+      <h2>Cookies</h2>
+      <p>Nara doesn't use cookies, ads, analytics or tracking. It keeps your sign-in and progress in your browser's storage so the app works.</p>
       <h2>Why</h2>
-      <p>Solely to personalize your routine, products and progress view${SB.on ? ", and, only if you asked for it, to email you once when the Nara app launches" : ""}.</p>
-      <h2>Sharing</h2>
-      <p>Nothing is shared or sold. ${SB.on ? 'Supabase processes your account details only to sign you in, send reminders you asked for and keep your subscription status. Apple, RevenueCat and Stripe process payments if you subscribe. Your health information and photos never leave your device.' : 'There is no one to share it with: the data never leaves your device.'}</p>
+      <p>Only to run Nara: sign you in, personalize your routine, send reminders you turn on, provide Nara Plus and, if you ticked the box, email you once when the app launches. Nothing is sold or shared for advertising.</p>`}
       <h2>How to delete it</h2>
       <ul>
         <li><b>Settings → Privacy → Withdraw consent and delete health info</b> removes your skin conditions only.</li>
-        <li><b>Settings → Privacy → Delete all my data</b> removes your profile, answers, check-ins and photos${SB.on ? ', deletes your account, your saved Nara data and reminder settings from Supabase' : ''}, then logs you out.</li>
-        ${SB.on ? '<li><b>Settings → Reminders</b>: turning reminders off deletes this device\'s push address and reminder times from Supabase.</li>' : ''}
+        <li><b>Settings → Privacy → Delete all my data</b> removes your profile, answers, check-ins and photos${SB.on ? ' and deletes your account and everything saved to it' : ''}, then logs you out.</li>
         <li>Individual photos can be deleted from the Progress tab.</li>
-        <li>Clearing your browser's site data for Nara also removes everything.</li>
       </ul>
       <h2>Not medical advice</h2>
       <p>${NOT_MEDICAL}</p>
-      <h2>Terms</h2>
-      <p>Nara is provided as-is for personal, informational use. Product examples are not sponsored and are not endorsements; always check current labels and patch test new products.</p>
     </article>
     <button class="btn block mt4" id="done">Back</button>`);
   const back2 = (e) => { e.preventDefault(); history.length > 1 ? history.back() : go(back); };
@@ -1349,7 +1339,7 @@ function viewPrivacy() {
 const INTRO_CARDS = [
   'Your skin is your largest organ.',
   'It changes with weather, sleep, stress, and age.',
-  'Most people have never identified their actual skin type.',
+  'Many people have never identified their actual skin type.',
   'Using products made for the wrong type can quietly work against you.',
   "Let's find out what your skin really needs.",
 ];
@@ -1407,7 +1397,7 @@ function quizHeader(n) {
   const back = n > 1 ? `#/quiz/${n - 1}` : '#/start';
   return `
     <div class="quiz-head">
-      <a class="quiz-back" href="${back}" aria-label="${n > 1 ? 'Previous question' : 'Back'}">${ICON.back}<span aria-hidden="true">Back</span></a>
+      <a class="quiz-back" href="${back}" aria-label="${n > 1 ? 'Back to the previous question' : 'Back'}">${ICON.back}<span aria-hidden="true">Back</span></a>
       <span class="label" aria-hidden="true">${pad(n)} / ${TOTAL_Q}</span>
       ${uid() || n === TOTAL_Q ? '<button class="link-btn" id="skip">Skip</button>' : '<span style="width:44px"></span>'}
     </div>
@@ -1576,7 +1566,7 @@ function viewResults({ review = false } = {}) {
     ${deep ? `
     <section class="section">
       <div class="section-head"><h2 class="h2">What this means day to day</h2></div>
-      <p class="muted small" style="margin-bottom:16px">Most people with skin like yours notice some of these.</p>
+      <p class="muted small" style="margin-bottom:16px">People with skin like yours often notice some of these.</p>
       <ul class="signs">${skinSigns(p).map(([a, b]) => `<li><b>${esc(a)}</b><span>${esc(b)}</span></li>`).join('')}</ul>
     </section>
 
@@ -1732,10 +1722,10 @@ function mountRoutine(container, onChange) {
     const thumb = (x) => imgs[x.id] ? `<img class="mine-img" src="${imgs[x.id]}" alt="">` : `<span class="mine-img mine-letter" aria-hidden="true">${esc((x.name || '?').trim().charAt(0).toUpperCase())}</span>`;
     container.innerHTML = `
       <div class="tabs" role="tablist" aria-label="Routine time">
-        <button class="tab" role="tab" id="tab-am" aria-controls="steps" aria-selected="${routineTab === 'am'}" data-t="am">AM</button>
-        <button class="tab" role="tab" id="tab-pm" aria-controls="steps" aria-selected="${routineTab === 'pm'}" data-t="pm">PM</button>
+        <button class="tab" role="tab" id="tab-am" aria-controls="steps-panel" aria-selected="${routineTab === 'am'}" data-t="am">AM</button>
+        <button class="tab" role="tab" id="tab-pm" aria-controls="steps-panel" aria-selected="${routineTab === 'pm'}" data-t="pm">PM</button>
       </div>
-      <ul class="steps mt2" id="steps" role="tabpanel" aria-labelledby="tab-${routineTab}">
+      <div id="steps-panel" role="tabpanel" aria-labelledby="tab-${routineTab}"><ul class="steps mt2" id="steps">
         ${steps.map((s) => `
           <li class="step"><label>
             <input type="checkbox" data-id="${s.id}" ${today.includes(s.id) ? 'checked' : ''}>
@@ -1749,7 +1739,7 @@ function mountRoutine(container, onChange) {
           </label>
           ${s.mine.map((x) => `<div class="mine">${thumb(x)}<span class="grow"><span class="mine-name">${esc(x.name)}</span><span class="mine-sub">${s.custom ? 'Your product · own step' : 'Your product'}</span></span><button class="icon-btn mine-del" data-del="${x.id}" aria-label="Remove ${esc(x.name)} from your routine">×</button></div>`).join('')}
           </li>`).join('')}
-      </ul>
+      </ul></div>
       <a class="add-product" href="#/add-product/${routineTab}">
         <span class="add-icon">${ICON.camera}</span>
         <span class="grow"><b>Add a product</b><span>Add what you use, with a photo if you like</span></span>
@@ -1848,7 +1838,7 @@ function mountStreak(container, photoDates, { calendarOnly = false } = {}) {
       const isDone = done.has(k), isToday = k === todayKey(), hasPhoto = photoDates.has(k), fut = dt > now && !isToday, isFrozen = !isDone && frozen.has(k);
       if (isDone) cls.push('done'); if (isFrozen) cls.push('frozen'); if (isToday) cls.push('today'); if (hasPhoto) cls.push('photo'); if (fut) cls.push('future');
       const lab = `${dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}${isToday ? ', today' : ''}: ${isDone ? 'routine completed' : isFrozen ? 'streak freeze used' : fut ? 'upcoming' : 'not completed'}${hasPhoto ? ', photo saved' : ''}`;
-      cells += `<span class="${cls.join(' ')}" role="gridcell" aria-label="${lab}">${d}</span>`;
+      cells += `<span class="${cls.join(' ')}" role="listitem" aria-label="${lab}">${d}</span>`;
     }
     container.innerHTML = `
       <div class="streak-grid ${calendarOnly ? 'cal-only' : ''}">
@@ -1867,7 +1857,7 @@ function mountStreak(container, photoDates, { calendarOnly = false } = {}) {
             <button class="icon-btn" id="nextM" aria-label="Next month" ${isCurrent || isFuture ? 'disabled style="opacity:.3"' : ''}>${ICON.next}</button>
           </div>
           <p class="cal-stat">Consistency this month: <b>${hit} / ${elapsed} days (${pct}%)</b></p>
-          <div class="cal" role="grid" aria-label="Consistency calendar, ${monthName}">
+          <div class="cal" role="list" aria-label="Consistency calendar, ${monthName}">
             ${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d) => `<span class="dow" aria-hidden="true">${d}</span>`).join('')}
             ${cells}
           </div>
@@ -1944,14 +1934,14 @@ function productsSection(p, { title } = {}) {
       <div class="panel-head"><h2>${title ? esc(title) : `Products for ${p.personalized ? `${esc(p.label.toLowerCase())} skin` : 'balanced skin'}`}</h2><span class="chip">Not sponsored</span></div>
       <div class="products" role="list">
         ${list.map((x) => `
-          <article class="product" role="listitem">
+          <div class="product" role="listitem">
             <a class="pack-link" href="${productUrl(x)}" target="_blank" rel="noopener noreferrer" tabindex="-1" aria-hidden="true">${productArt(x)}</a>
             <span class="cat">${esc(x.category)}</span>
             <h3>${esc(x.name)}</h3>
             <p class="ing">${x.ingredients.map(esc).join(' · ')}</p>
             <p class="why">${esc(x.why)}</p>
             <a class="shop" href="${productUrl(x)}" target="_blank" rel="noopener noreferrer">View on Amazon <span aria-hidden="true">↗</span><span class="visually-hidden"> (${esc(x.name)}, opens in a new tab)</span></a>
-          </article>`).join('')}
+          </div>`).join('')}
       </div>
     </section>`;
 }
@@ -2612,7 +2602,7 @@ async function viewAnalysis(token, { last = false, past = null } = {}) {
         <p class="small muted mt1">Brand and product names help. Add how often you use anything that isn't daily.</p>
       </section>
       <button class="btn primary block mt3" id="run">Analyze my routine</button>
-      <p class="fine mt2">Your photos and list are sent securely to Nara's AI to write your analysis and aren't stored. Skin conditions you've shared in Nara are never sent.</p>
+      <p class="fine mt2">Your photos and list are sent securely to Nara's AI provider to write your analysis. Nara doesn't keep the photos. Skin conditions you've shared in Nara are never sent.</p>
       ${pastAnalysesList(3)}`, { tabbar: 'ask' });
     bindBack();
     $('#anaText').addEventListener('input', (e) => { analysisDraft.text = e.target.value; });
@@ -2815,7 +2805,7 @@ async function viewScan(token, id) {
       </section>
       <button class="btn primary block mt3" id="runScan">Check this product</button>
       ${plus ? '' : `<p class="center small muted mt2" id="scansLeft">${left} of ${FREE_SCANS} free scans left this month</p>`}
-      <p class="fine mt2">Your photos are sent securely to Nara's AI to check the product and aren't stored. Skin conditions you've shared in Nara are never sent.</p>
+      <p class="fine mt2">Your photos are sent securely to Nara's AI provider to check the product. Nara doesn't keep the photos. Skin conditions you've shared in Nara are never sent.</p>
       ${recent(5)}`, { tabbar: 'home' });
     bindBack();
     $('#scanName').addEventListener('input', (e) => { scanDraft.name = e.target.value; });
@@ -2953,7 +2943,7 @@ function viewAsk() {
         <button class="btn primary send" id="askSend" type="submit" aria-label="Send">${ICON.send}</button>
       </form>
       <p class="fine mt1 chat-ttl">Chats clear after 24 hours.</p>
-      <p class="fine mt1">Not medical advice. Skin conditions you've shared stay on this phone unless you mention them here.</p>
+      <p class="fine mt1">Your messages go to Nara's AI provider to write the answers. Not medical advice. Skin conditions you've shared stay on this device unless you mention them here.</p>
     </section>`, { tabbar: 'ask' });
 
   const input = $('#askIn');
@@ -3265,7 +3255,11 @@ function viewPlus(sub) {
 
   const monthly = PLUS_CFG.PRICE_MONTHLY || '$4.99';
   const yearly = PLUS_CFG.PRICE_YEARLY || '$39.99';
-  const perMonth = PLUS_CFG.PRICE_YEARLY_MONTHLY || '$3.33';
+  // The saving and monthly equivalent are worked out from the real prices, so they stay true if prices change.
+  const num = (v) => parseFloat(String(v).replace(/[^0-9.]/g, ''));
+  const cur = String(yearly).replace(/[0-9.,\s]/g, '') || '$';
+  const perMonth = PLUS_CFG.PRICE_YEARLY_MONTHLY || (num(yearly) ? `${cur}${(Math.floor(num(yearly) / 12 * 100) / 100).toFixed(2)}` : '');
+  const savePct = num(monthly) && num(yearly) ? Math.floor((1 - num(yearly) / (num(monthly) * 12)) * 100) : 0;
   const buyable = Plus.canBuy();
   render(`${head}
     <section class="panel dark plus-hero">
@@ -3275,13 +3269,14 @@ function viewPlus(sub) {
     </section>
     <section class="panel">
       <ul class="perks">${PLUS_PERKS.map(([a, b]) => `<li><b>${a}</b><span>${b}</span></li>`).join('')}</ul>
+      <p class="small muted mt2">Unlimited means fair use: up to 300 product scans, 30 routine analyses and 300 Ask Nara messages a month.</p>
       <p class="small muted mt2">Coming to Plus: ${PLUS_SOON.join(', ')}.</p>
     </section>
     <fieldset class="plans mt2">
       <legend class="visually-hidden">Choose a plan</legend>
       <label class="plan"><input type="radio" name="plan" value="annual" checked><span class="plan-box">
-        <span class="plan-top"><b>Yearly</b><span class="chip">Save 33%</span></span>
-        <span class="plan-price">${yearly} a year <span class="muted">· ${perMonth} a month</span></span></span></label>
+        <span class="plan-top"><b>Yearly</b>${savePct > 0 ? `<span class="chip">Save ${savePct}%</span>` : ''}</span>
+        <span class="plan-price">${yearly} a year${perMonth ? ` <span class="muted">· ${perMonth} a month</span>` : ''}</span></span></label>
       <label class="plan"><input type="radio" name="plan" value="monthly"><span class="plan-box">
         <span class="plan-top"><b>Monthly</b></span>
         <span class="plan-price">${monthly} a month</span></span></label>

@@ -25,7 +25,7 @@ skincare,skin type,routine,quiz,acne,retinol,sunscreen,spf,moisturizer,serum,tra
 ## Description
 
 ```
-Most people have never found out their real skin type, and products made for the wrong type can quietly work against you. Nara helps you understand your skin and gives you a simple routine you will actually keep.
+Many people have never found out their skin type, and products made for the wrong type can quietly work against you. Nara helps you understand your skin and gives you a simple routine you will actually keep.
 
 FIND YOUR SKIN TYPE
 Take a short, honest quiz about how your skin really behaves: after washing, by midday, with new products and through your daily habits. Nara tells you whether your skin is oily, dry, combination, normal or sensitive, and what that means for you.

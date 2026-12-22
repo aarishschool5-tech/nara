@@ -303,7 +303,7 @@ legend { padding: 0; }
   transition: background var(--t-med) var(--ease), color var(--t-med) var(--ease);
 }
 .cal .d.empty { border-color: transparent; }
-.cal .d.future { color: var(--ink-40); border-color: var(--ink-08); }
+.cal .d.future { color: rgba(28, 28, 28, 0.65); border-color: var(--ink-08); }
 .cal .d.done { background: var(--sage); color: var(--ink); border-color: var(--sage); }
 .cal .d.today { outline: 2px solid var(--accent); outline-offset: -2px; font-weight: 600; }
 .cal .d.photo::after { content: ''; position: absolute; bottom: 3px; left: 50%; width: 5px; height: 5px; margin-left: -2.5px; background: var(--photo-dot); }
