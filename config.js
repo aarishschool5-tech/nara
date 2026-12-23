@@ -27,7 +27,17 @@ window.NARA_CONFIG = {
   SUPPORT_EMAIL: 'naraskin.app@gmail.com',
 
   // Where the website lives. The iPhone app opens Terms, Privacy and Support from here.
-  SITE_URL: 'https://aarishschool5-tech.github.io/nara/',
+  SITE_URL: 'https://getnaraskinapp.github.io/',
   // The App Store page, once Nara is live. Until then the website shows "coming soon".
   APP_STORE_URL: '',
 };
+
+/* Nara's public address is getnaraskinapp.github.io. The old address (the GitHub account's own
+ * site) forwards there, keeping the page and anything after #, so old links and email links
+ * still work. The iPhone app runs from its own files and is never forwarded. */
+(function () {
+  var OLD = 'aarishschool5-tech.github.io', NEW = 'https://getnaraskinapp.github.io/';
+  if (location.hostname !== OLD) return;
+  var rest = location.pathname.replace(/^\/nara\/?/, '');
+  location.replace(NEW + rest + location.search + location.hash);
+})();

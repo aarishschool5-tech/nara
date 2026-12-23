@@ -57,7 +57,7 @@ RevenueCat tells Supabase who has Plus (through the `revenuecat-webhook` functio
    - **Add a Web Billing app** and connect your Stripe account.
    - Create web versions of the two products and attach them to the `plus` entitlement.
    - **Web Purchase Links → +** for the default offering. Set the success redirect to:
-     `https://aarishschool5-tech.github.io/nara/#/plus/welcome`
+     `https://getnaraskinapp.github.io/#/plus/welcome`
    - Copy the link (it looks like `https://pay.rev.cat/...`). It goes in `config.js` as `PLUS.WEB_PURCHASE_LINK`, and it's safe to share.
 9. **Integrations → Webhooks → +**:
    - URL: `https://gtncwponbeyvppolrhvi.supabase.co/functions/v1/revenuecat-webhook`
@@ -134,9 +134,9 @@ In App Store Connect, fill in:
 
 - **Screenshots** for 6.9" and 6.5" iPhones (Home, Routine, Results, Learn, Nara Plus).
 - **Description, keywords, subtitle, category** (Health & Fitness, or Lifestyle).
-- **Privacy Policy URL:** `https://aarishschool5-tech.github.io/nara/privacy.html`
-- **Support URL:** `https://aarishschool5-tech.github.io/nara/support.html`
-- **Terms of Use (EULA):** add `https://aarishschool5-tech.github.io/nara/terms.html` to the description, or use Apple's standard EULA.
+- **Privacy Policy URL:** `https://getnaraskinapp.github.io/privacy.html`
+- **Support URL:** `https://getnaraskinapp.github.io/support.html`
+- **Terms of Use (EULA):** add `https://getnaraskinapp.github.io/terms.html` to the description, or use Apple's standard EULA.
 - **App Privacy ("nutrition label"):** Contact Info (name, email) and Purchases are collected, linked to the user, used for App Functionality, and not used for tracking. Health data (skin conditions) and photos stay on the device, so they are not "collected" in Apple's sense.
 - **Age rating:** answer the questionnaire; with no user-to-user content, Nara should rate 4+. Your own Terms still require users to be 13 or older.
 - **Review notes:** give Apple a test account (email and password) that has finished the quiz, and say: "Nara Plus is available from Ask → Current routine analysis, or Profile → Settings → Nara Plus. Use a sandbox account to test the subscription."

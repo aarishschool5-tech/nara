@@ -51,8 +51,8 @@ Upgrade for more:
 
 Nara Plus is an auto-renewing subscription, available monthly or yearly. Payment is charged to your Apple ID at confirmation of purchase. The subscription renews automatically unless it is cancelled at least 24 hours before the end of the current period, and your account is charged for renewal within 24 hours before the end of the current period. You can manage or cancel your subscription in your Apple ID account settings at any time after purchase.
 
-Terms of Use: https://aarishschool5-tech.github.io/nara/terms.html
-Privacy Policy: https://aarishschool5-tech.github.io/nara/privacy.html
+Terms of Use: https://getnaraskinapp.github.io/terms.html
+Privacy Policy: https://getnaraskinapp.github.io/privacy.html
 
 Nara offers general cosmetic skin care guidance. It is not a medical service and does not diagnose or treat any condition. For a diagnosed skin condition, follow your dermatologist's advice.
 ```
@@ -66,9 +66,9 @@ Nara offers general cosmetic skin care guidance. It is not a medical service and
 | Name | Nara: Skin Routine |
 | Primary category | Lifestyle |
 | Secondary category | Health & Fitness |
-| Support URL | https://aarishschool5-tech.github.io/nara/support.html |
+| Support URL | https://getnaraskinapp.github.io/support.html |
 | Marketing URL | (leave empty) |
-| Privacy Policy URL | https://aarishschool5-tech.github.io/nara/privacy.html |
+| Privacy Policy URL | https://getnaraskinapp.github.io/privacy.html |
 | Copyright | 2026 Aarish Sharma |
 | Version | 1.0 |
 
