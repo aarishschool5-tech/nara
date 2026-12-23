@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.17.1';
+const APP_VERSION = '1.17.2';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -3872,8 +3872,15 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 /* ---------- No zoom, portrait only ---------- */
 // iOS Safari ignores user-scalable=no, so block its pinch gestures directly. Double-tap zoom is
 // turned off by touch-action in styles.css.
-['gesturestart', 'gesturechange', 'gestureend'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault(), { passive: false }));
-document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+// The iPhone app stays locked. The website lets people pinch to zoom (accessibility: low-vision
+// users rely on it); double-tap zoom stays off there through touch-action: manipulation.
+if (isNative()) {
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault(), { passive: false }));
+  document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+} else {
+  document.documentElement.classList.add('zoomable');
+  document.querySelector('meta[name=viewport]')?.setAttribute('content', 'width=device-width, initial-scale=1, viewport-fit=cover');
+}
 // Portrait only. Installed Android apps are locked by the manifest. iPhone can't be locked from the
 // web, so on a sideways phone the page is counter-rotated (styles.css, html.rot) and looks exactly
 // as it does upright.
