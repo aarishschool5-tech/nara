@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.17.3';
+const APP_VERSION = '1.18.0';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -1601,7 +1601,7 @@ function viewResults({ review = false } = {}) {
 
     ${deep ? resultsRoutine(p) : ''}
 
-    ${deep ? `<div class="section">${productsSection(p, { title: 'Products to start with' })}</div>` : ''}
+    ${deep ? productMatchesSection(p) + ingredientPeek(p) : ''}
 
     ${notes.length ? `
     <section class="section">
@@ -1919,30 +1919,211 @@ function productArt(x) {
   return `<svg class="pack" viewBox="0 0 120 140" role="img" aria-label="Illustration of ${esc(x.name)}">${shapes[x.category] || shapes.Treatment}</svg>`;
 }
 function productsFor(p) {
-  const exclude = excludedFlags(p);
-  const byConcern = (p.concerns || []).flatMap((c) => (window.NARA_CONCERN_PRODUCTS || {})[c] || []);
-  const seen = new Set();
-  return [...byConcern, ...(window.NARA_PRODUCTS[routineBase(p)] || [])]
-    .filter((x) => !x.flags.some((f) => exclude.has(f)))
-    .filter((x) => !seen.has(x.name) && seen.add(x.name))
-    .slice(0, 8);
+  const { picks, more } = productMatches(p);
+  return [...picks, ...more].slice(0, 8);
 }
+/* ---------- Ingredient matching ----------
+   Works from the person's whole profile rather than one list per skin type, so any mix of traits
+   (say sensitive + dry + eczema, or combination + dehydrated + acne-prone) gets its own guide and
+   product ranking. Runs on the device: skin conditions are used here and never sent anywhere. */
+const GOAL_NEEDS = { 'Clearer skin': { acne: 1 }, Hydration: { dehydrated: 1 }, 'Even tone': { pigment: 1 }, 'Anti-aging': { aging: 2.5 }, 'Calm sensitivity': { sensitive: 1 } };
+function skinNeeds(p) {
+  const n = { protect: 3 };
+  const add = (k, w) => { n[k] = (n[k] || 0) + w; };
+  if (p.type === 'Oily') add('oil', 3);
+  else if (p.type === 'Combination') { add('oil', 2); add('dry', 1.5); }
+  else if (p.type === 'Dry') add('dry', 3);
+  else if (p.type === 'Sensitive') add('sensitive', 2);
+  else add('balance', 2);
+  if (p.sensitivity === 'moderate') add('sensitive', 1.5);
+  if (p.sensitivity === 'high') add('sensitive', 3);
+  (p.concerns || []).forEach((c) => add(c, 2.5));
+  const has = (k) => (p.conditions || []).includes(k);
+  if (has('eczema')) add('eczema', 3);
+  if (has('rosacea')) add('rosacea', 3);
+  if (has('psoriasis')) add('psoriasis', 2);
+  if (has('allergy')) add('allergy', 2);
+  if (has('acne')) add('acne', 2);
+  if (has('pigment')) add('pigment', 2);
+  (me()?.goals || []).forEach((g) => Object.entries(GOAL_NEEDS[g] || {}).forEach(([k, w]) => add(k, w)));
+  return n;
+}
+function needLabel(k, p, care) {
+  const combo = p.type === 'Combination';
+  const L = {
+    protect: 'daily protection', oil: combo ? 'your oily T-zone' : 'excess oil', dry: combo ? 'your drier cheeks' : 'dryness',
+    balance: 'everyday balance', sensitive: 'sensitivity', barrier: care ? 'a stressed barrier' : 'your barrier', dehydrated: 'dehydration',
+    acne: 'breakouts', texture: 'texture', dull: 'dullness', pigment: 'dark marks', aging: 'fine lines',
+    eczema: 'eczema', rosacea: 'rosacea', psoriasis: 'psoriasis', allergy: 'allergy-prone skin',
+  };
+  if (care) Object.assign(L, { sensitive: 'sensitive skin', dry: combo ? 'your drier cheeks' : 'dry skin', oil: combo ? 'your T-zone' : 'oily skin', acne: 'breakout-prone skin' });
+  return L[k] || k;
+}
+const andList = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
+function ingredientGuide(p) {
+  const needs = skinNeeds(p);
+  const hard = excludedFlags(p);
+  const I = window.NARA_INGREDIENTS || {};
+  const out = { look: [], careful: [], avoid: [], score: {} };
+  for (const [id, ing] of Object.entries(I)) {
+    const parts = (obj) => Object.entries(obj).map(([k, w]) => [k, w * (needs[k] || 0)]).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+    const helps = parts(ing.helps || {}), cares = parts(ing.care || {});
+    const help = helps.reduce((t, [, v]) => t + v, 0), care = cares.reduce((t, [, v]) => t + v, 0);
+    const blocked = (ing.kind && hard.has(ing.kind)) || (ing.flag && hard.has(ing.flag));
+    out.score[id] = blocked ? -10 : help - care;
+    const helpFor = andList(helps.slice(0, 2).map(([k]) => needLabel(k, p)));
+    const careFor = andList(cares.slice(0, 2).map(([k]) => needLabel(k, p, true)));
+    let zone = '';
+    if (p.type === 'Combination' && helps[0]) zone = helps[0][0] === 'oil' ? ' Use it mainly on your T-zone.' : helps[0][0] === 'dry' ? ' Best on your cheeks.' : '';
+    const item = { id, name: ing.name, learn: ing.learn || null, does: ing.does, help, care };
+    if (ing.hidden) continue;
+    if (blocked || (care >= 4 && help < 5)) {
+      if (!care && !blocked) continue;
+      item.reason = blocked
+        ? `Leave it out for now: it can bother ${careFor || 'your skin'}.`
+        : `Can bother ${careFor || 'your skin'}.${ing.careNote ? ` ${ing.careNote}` : ''}`;
+      out.avoid.push(item);
+    } else if (care >= 4) {
+      item.reason = `Helps ${helpFor}, but go gently with ${careFor}. ${ing.careNote || ''}`.trim();
+      out.careful.push(item);
+    } else if (help >= 4) {
+      item.reason = `For ${helpFor}.${zone}`;
+      out.look.push(item);
+    }
+  }
+  out.look.sort((a, b) => b.help - a.help);
+  out.careful.sort((a, b) => b.help - a.help);
+  out.avoid.sort((a, b) => b.care - a.care);
+  // One sunscreen entry is enough: keep whichever filter type suits this person better.
+  const sun = out.look.filter((x) => x.id === 'sunscreen' || x.id === 'zinc');
+  if (sun.length > 1) out.look = out.look.filter((x) => x !== sun[1]);
+  out.look = out.look.slice(0, 7);
+  return out;
+}
+/* Which ingredients a product contains, from its headline ingredient list and flags. */
+function productIngredientIds(x) {
+  const I = window.NARA_INGREDIENTS || {};
+  const ids = new Set();
+  for (const raw of x.ingredients || []) {
+    const t = raw.toLowerCase();
+    for (const [id, ing] of Object.entries(I)) if ((ing.match || []).some((m) => new RegExp(`(^|[^a-z])${m.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z]|$)`).test(t))) ids.add(id);
+  }
+  (x.flags || []).forEach((f) => { for (const [id, ing] of Object.entries(I)) if (ing.flag === f) ids.add(id); });
+  if (x.category === 'SPF' && !ids.has('zinc')) ids.add('sunscreen');
+  return [...ids];
+}
+const productKinds = (x, ids) => new Set([...(x.flags || []), ...ids.map((id) => window.NARA_INGREDIENTS[id]?.kind).filter(Boolean)]);
+function productCatalog() {
+  const seen = new Set();
+  const all = [...Object.values(window.NARA_CONCERN_PRODUCTS || {}).flat(), ...Object.values(window.NARA_PRODUCTS || {}).flat(), ...(window.NARA_EXTRA_PRODUCTS || [])];
+  return all.filter((x) => !seen.has(x.name) && seen.add(x.name));
+}
+/* Every product scored for this person: the sum of its ingredients' scores. Products with an
+   ingredient that this person should leave out (e.g. acids with eczema) are dropped. */
+function rankProducts(p, guide = ingredientGuide(p)) {
+  const hard = excludedFlags(p);
+  return productCatalog().map((x) => {
+    const ids = productIngredientIds(x);
+    const kinds = productKinds(x, ids);
+    if ([...kinds].some((k) => hard.has(k))) return null;
+    const score = ids.reduce((t, id) => t + (guide.score[id] || 0), 0);
+    const good = ids.filter((id) => (guide.score[id] || 0) > 2 && !window.NARA_INGREDIENTS[id]?.hidden).sort((a, b) => guide.score[b] - guide.score[a]);
+    const gentle = ids.filter((id) => guide.careful.some((c) => c.id === id) || guide.avoid.some((c) => c.id === id));
+    return { ...x, score, ids, kinds, good, gentle };
+  }).filter((x) => x && x.score > 0).sort((a, b) => b.score - a.score);
+}
+const ingName = (id) => (window.NARA_INGREDIENTS[id]?.name || id).replace(/ \(.*\)$/, '');
+const ingLower = (id) => ingName(id).split(' ').map((w) => (w.length <= 2 || /[A-Z].*[A-Z0-9]/.test(w) ? w : w.toLowerCase())).join(' ');
+function matchLine(x, p) {
+  const I = window.NARA_INGREDIENTS;
+  if (!x.good.length) return '';
+  const names = x.good.slice(0, 2).map(ingLower);
+  const needs = skinNeeds(p);
+  const fors = [...new Set(x.good.slice(0, 2).map((id) => Object.entries(I[id].helps).map(([k, w]) => [k, w * (needs[k] || 0)]).sort((a, b) => b[1] - a[1])[0]?.[0]).filter(Boolean))].map((k) => needLabel(k, p));
+  return `Has ${andList(names)}, for ${andList(fors)}.${x.gentle.length ? ` Go slowly with the ${ingLower(x.gentle[0])}.` : ''}`;
+}
+/* "What you need": the best product for each step, with at most one strong active so two acids or
+   an acid and a retinoid are never suggested together. */
+const MATCH_STEPS = [['Cleanse', ['Cleanser']], ['Treat', ['Serum', 'Treatment']], ['Treat', ['Serum', 'Treatment']], ['Moisturize', ['Moisturizer']], ['Protect', ['SPF']]];
+function productMatches(p) {
+  const guide = ingredientGuide(p);
+  const ranked = rankProducts(p, guide);
+  const picks = [], used = new Set();
+  let strong = false;
+  for (const [step, cats] of MATCH_STEPS) {
+    const x = ranked.find((r) => cats.includes(r.category) && !used.has(r.name) && !(strong && (r.kinds.has('acid') || r.kinds.has('retinoid'))));
+    if (!x) continue;
+    used.add(x.name);
+    if (x.kinds.has('acid') || x.kinds.has('retinoid')) strong = true;
+    picks.push({ ...x, step });
+  }
+  const more = ranked.filter((r) => !used.has(r.name)).slice(0, 6);
+  return { guide, picks, more };
+}
+function productCard(x, p, label) {
+  const line = matchLine(x, p);
+  return `
+          <div class="product" role="listitem">
+            <a class="pack-link" href="${productUrl(x)}" target="_blank" rel="noopener noreferrer" tabindex="-1" aria-hidden="true">${productArt(x)}</a>
+            <span class="cat">${esc(label || x.category)}</span>
+            <h3>${esc(x.name)}</h3>
+            <p class="ing">${x.ingredients.map(esc).join(' · ')}</p>
+            ${line ? `<p class="match">${esc(line)}</p>` : `<p class="why">${esc(x.why)}</p>`}
+            <a class="shop" href="${productUrl(x)}" target="_blank" rel="noopener noreferrer">View on Amazon <span aria-hidden="true">↗</span><span class="visually-hidden"> (${esc(x.name)}, opens in a new tab)</span></a>
+          </div>`;
+}
+/* Results page: the products first ("here's what you need"), then a peek at the ingredient guide
+   ("here's why"). */
+function productMatchesSection(p) {
+  const { picks, more } = productMatches(p);
+  return `
+    <section class="section">
+      <div class="section-head"><h2 class="h2">Your product matches</h2><span class="chip">Not sponsored</span></div>
+      <p class="muted small" style="margin-bottom:16px">Ranked for your mix of skin traits by what's inside each one. Examples to start from.</p>
+      <div class="products" role="list">${picks.map((x) => productCard(x, p, `${x.step} · ${x.category}`)).join('')}</div>
+      ${more.length ? `<details class="acc mt2"><summary><span><span class="acc-title">More good matches</span><span class="acc-meta">${more.length} more products</span></span></summary>
+        <div class="acc-body"><div class="products" role="list">${more.map((x) => productCard(x, p)).join('')}</div></div></details>` : ''}
+    </section>`;
+}
+function ingredientPeek(p) {
+  const g = ingredientGuide(p);
+  const row = (kind, label, x) => `<li class="ip ${kind}"><span class="ip-k">${label}</span><b>${esc(x.name)}</b><span>${esc(x.reason)}</span></li>`;
+  const rows = [...g.look.slice(0, 3).map((x) => row('look', 'Look for', x)), ...g.careful.slice(0, 1).map((x) => row('careful', 'Go slowly', x)), ...g.avoid.slice(0, 1).map((x) => row('avoid', 'Go easy on', x))];
+  return `
+    <section class="section">
+      <div class="section-head"><h2 class="h2">Why these work for you</h2></div>
+      <p class="muted small" style="margin-bottom:16px">The ingredients your skin needs most, and the ones to be careful with.</p>
+      <ul class="ipeek">${rows.join('')}</ul>
+      ${uid() ? '<a class="btn block mt2" href="#/learn/ingredients">See your full ingredient guide</a>' : '<p class="small muted mt2">Your full ingredient guide is in Learn once you save your results.</p>'}
+    </section>`;
+}
+/* Learn → Ingredients: the full personal guide. */
+function ingredientGuideSection(p) {
+  const g = ingredientGuide(p);
+  const { picks, more } = productMatches(p);
+  const pool = [...picks, ...more];
+  const inProducts = (id) => pool.filter((x) => x.ids.includes(id)).slice(0, 2).map((x) => x.name);
+  const item = (x) => {
+    const prods = inProducts(x.id);
+    return `<li><b>${esc(x.name)}</b><span>${esc(x.reason)}</span>${x.does ? `<span class="muted small">${esc(x.does)}</span>` : ''}${prods.length ? `<span class="small ip-in">In your matches: ${esc(prods.join(', '))}</span>` : ''}${x.learn ? `<button type="button" class="link-btn underline small ip-more" data-learn="${esc(x.learn)}">How it works</button>` : ''}</li>`;
+  };
+  const group = (title, cls, list, lede) => list.length ? `<div class="ig ${cls}"><h3 class="label ink">${title}</h3><p class="small muted">${lede}</p><ul>${list.map(item).join('')}</ul></div>` : '';
+  return `
+      <div class="ig-wrap">
+        <h2 class="ig-title">Your ingredient guide</h2>
+        <p class="small muted">Built from your skin type${p.type === 'Combination' ? ' (T-zone and cheeks)' : ''}, sensitivity, concerns${(p.conditions || []).length ? ', the conditions you shared' : ''} and goals.</p>
+        ${group('Look for', 'look', g.look, 'These do the most for your skin.')}
+        ${group('Use carefully', 'careful', g.careful, 'Helpful for you, but start slowly.')}
+        ${group('Go easy on', 'avoid', g.avoid, 'More likely to cause trouble for your skin.')}
+      </div>`;
+}
+
 function productsSection(p, { title } = {}) {
   const list = productsFor(p);
   return `
     <section class="panel">
       <div class="panel-head"><h2>${title ? esc(title) : `Products for ${p.personalized ? `${esc(p.label.toLowerCase())} skin` : 'balanced skin'}`}</h2><span class="chip">Not sponsored</span></div>
-      <div class="products" role="list">
-        ${list.map((x) => `
-          <div class="product" role="listitem">
-            <a class="pack-link" href="${productUrl(x)}" target="_blank" rel="noopener noreferrer" tabindex="-1" aria-hidden="true">${productArt(x)}</a>
-            <span class="cat">${esc(x.category)}</span>
-            <h3>${esc(x.name)}</h3>
-            <p class="ing">${x.ingredients.map(esc).join(' · ')}</p>
-            <p class="why">${esc(x.why)}</p>
-            <a class="shop" href="${productUrl(x)}" target="_blank" rel="noopener noreferrer">View on Amazon <span aria-hidden="true">↗</span><span class="visually-hidden"> (${esc(x.name)}, opens in a new tab)</span></a>
-          </div>`).join('')}
-      </div>
+      <div class="products" role="list">${list.map((x) => productCard(x, p)).join('')}</div>
     </section>`;
 }
 
@@ -2050,6 +2231,13 @@ function viewLearn(section) {
   const sec = LEARN_TABS.some(([k]) => k === section) ? section : 'research';
   const p = skinProfile();
   const forYou = (t) => p.personalized && Array.isArray(t) && t.includes(p.type);
+  // Each Learn card is tagged from the personal guide: Look for, Use carefully or Go easy.
+  const guide = p.personalized && sec === 'ingredients' ? ingredientGuide(p) : null;
+  const ingTag = (i) => {
+    if (!guide) return forYou(i.types) ? ' <span class="tag core">For your skin</span>' : '';
+    const inG = (list) => list.some((x) => x.learn === i.name);
+    return inG(guide.look) ? ' <span class="tag core">Look for</span>' : inG(guide.careful) ? ' <span class="tag careful">Use carefully</span>' : inG(guide.avoid) ? ' <span class="tag avoid">Go easy</span>' : '';
+  };
   let body = '';
   if (sec === 'research') {
     body = `
@@ -2071,15 +2259,16 @@ function viewLearn(section) {
       </div>`;
   } else {
     body = `
+      ${p.personalized ? ingredientGuideSection(p) : ''}
       <p class="panel-lede">What's in the bottle, down to the molecule.</p>
       <div class="accs">
         <details class="acc">
           <summary><span><span class="acc-title">The basics</span><span class="acc-meta">Actives, pH, percentages and patch tests</span></span></summary>
           <div class="acc-body"><ul class="basics">${L.basics.map(([a, b]) => `<li><b>${esc(a)}</b> ${esc(b)}</li>`).join('')}</ul></div>
         </details>${L.ingredients.map((i) => `
-        <details class="acc">
+        <details class="acc" data-ing="${esc(i.name)}">
           <summary><span>
-            <span class="acc-title">${esc(i.name)}${forYou(i.types) ? ' <span class="tag core">For your skin</span>' : ''}</span>
+            <span class="acc-title">${esc(i.name)}${ingTag(i)}</span>
             <span class="acc-meta">${esc(i.kind)}${i.aka ? ` · ${esc(i.aka)}` : ''}</span>
           </span></summary>
           <div class="acc-body">
@@ -2102,6 +2291,13 @@ function viewLearn(section) {
     <section class="panel" data-sec="${sec}">${body}</section>
     <p class="fine">General education, not medical advice. Reviewed ${esc(L.reviewed)}.</p>`, { tabbar: 'learn' });
   $$('.seg a').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); go(a.getAttribute('href'), true); }));
+  $$('.ip-more').forEach((b) => b.addEventListener('click', () => {
+    const d = $$('details[data-ing]').find((x) => x.dataset.ing === b.dataset.learn);
+    if (!d) return;
+    d.open = true;
+    d.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' });
+    d.querySelector('summary')?.focus({ preventScroll: true });
+  }));
 }
 
 /* ---- Progress (photos) ---- */

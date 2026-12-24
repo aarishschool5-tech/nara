@@ -944,3 +944,25 @@ form .panel.launch { margin-bottom: var(--s3); }
 
 /* Website: pinch-to-zoom allowed, double-tap zoom off */
 html.zoomable { touch-action: manipulation; }
+
+/* Ingredient matching: product match line, results peek, Learn guide */
+.product .match { font-size: 14px; margin-top: auto; padding-top: var(--s2); border-top: var(--hair); }
+.tag.careful { border-color: var(--ink); background: var(--peach-wash); color: var(--ink); }
+.tag.avoid { border-color: var(--ink); background: var(--rose-wash); color: var(--ink); }
+.ipeek { list-style: none; padding: 0; margin: 0; border-top: var(--hair); }
+.ipeek .ip { display: grid; grid-template-columns: 96px 1fr; column-gap: var(--s2); row-gap: 2px; padding: var(--s2) 0; border-bottom: var(--hair); }
+.ipeek .ip-k { grid-row: span 2; align-self: start; font-size: 10px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; padding: 4px 6px; border: 1px solid var(--ink); text-align: center; }
+.ipeek .look .ip-k { background: var(--sage-wash); }
+.ipeek .careful .ip-k { background: var(--peach-wash); }
+.ipeek .avoid .ip-k { background: var(--rose-wash); }
+.ipeek span:last-child { font-size: 14px; color: var(--ink-72); }
+.ig-wrap { margin-bottom: var(--s4); padding-bottom: var(--s3); border-bottom: var(--line); }
+.ig-title { font-family: var(--serif); font-weight: 400; font-size: 26px; line-height: 1.2; margin: 0 0 var(--s1); }
+.ig { margin-top: var(--s3); padding-left: var(--s2); border-left: 3px solid var(--sage); }
+.ig.careful { border-left-color: var(--peach); }
+.ig.avoid { border-left-color: var(--rose); }
+.ig ul { list-style: none; padding: 0; margin: var(--s1) 0 0; }
+.ig li { display: flex; flex-direction: column; gap: 4px; padding: var(--s2) 0; border-top: var(--hair); }
+.ig li b { font-size: 16px; }
+.ig .ip-in { color: var(--ink); }
+.ig .ip-more { align-self: flex-start; min-height: 44px; padding: 0; }
