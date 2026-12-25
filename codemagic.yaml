@@ -1,5 +1,6 @@
 # Codemagic: builds the Nara iPhone app on a Mac in the cloud and uploads it to TestFlight.
-# Start a build in Codemagic → Nara → "Start new build" → workflow "Nara iPhone → TestFlight".
+# Builds start on their own when a version tag (v1.20.2, v1.21.0 ...) is pushed to GitHub, or by
+# hand: Codemagic → Nara → "Start new build" → workflow "Nara iPhone → TestFlight".
 # Setup steps: APP_STORE.md → "Building without a Mac (Codemagic)".
 workflows:
   ios-testflight:
@@ -15,7 +16,12 @@ workflows:
       node: 22
       xcode: latest
     triggering:
-      events: []                       # builds only start when you press "Start new build"
+      events:
+        - tag                          # a pushed tag like v1.20.2 starts a build
+      tag_patterns:
+        - pattern: 'v*'
+          include: true
+      cancel_previous_builds: true
     scripts:
       - name: Install packages
         script: npm ci
