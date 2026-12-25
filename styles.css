@@ -1007,3 +1007,12 @@ html.zoomable { touch-action: manipulation; }
 
 .from-pick { margin: 0 0 var(--s2) calc(22px + var(--s2)); }
 .from-pick select { width: 100%; }
+
+/* Swipe to remove a routine step (Routine tab) */
+.step.swipe { position: relative; overflow: hidden; touch-action: pan-y; }
+.swipe-content { position: relative; z-index: 1; background: var(--bg); transition: transform 300ms var(--ease); }
+.swipe-del { position: absolute; top: 0; right: 0; bottom: 0; width: 96px; border: 0; background: var(--ink); color: var(--bg); font: inherit; font-size: 12px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; cursor: pointer; }
+.swipe-del:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; }
+.swipe-hint { margin-top: var(--s2); }
+.swipe-hint .link-btn { min-height: 44px; padding: 0 4px; }
+@media (prefers-reduced-motion: reduce) { .swipe-content { transition: none; } }

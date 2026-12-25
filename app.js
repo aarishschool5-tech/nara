@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.20.2';
+const APP_VERSION = '1.21.0';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -904,7 +904,12 @@ function todayRoutineId() {
 const routineMeta = (id) => getRoutines().find((r) => r.id === id) || usableRoutines()[0];
 function routineSteps(meta, p = skinProfile()) {
   const r = meta.source === 'plan' && meta.plan ? planToRoutine(meta.plan, p) : buildRoutine(p);
-  return { ...r, rid: meta.id, name: meta.name };
+  const hidden = new Set((meta.hidden || []).filter((id) => !CORE_STEPS.includes(id)));
+  const keep = (list) => list.filter((st) => st.core || !hidden.has(st.id));
+  return { am: keep(r.am), pm: keep(r.pm), rid: meta.id, name: meta.name, hiddenCount: [...r.am, ...r.pm].filter((st) => !st.core && hidden.has(st.id)).length };
+}
+function setHiddenSteps(rid, fn) {
+  saveRoutines(getRoutines().map((r) => (r.id === rid ? { ...r, hidden: fn(r.hidden || []) } : r)));
 }
 function activeRoutine(p = skinProfile()) { return routineSteps(routineMeta(todayRoutineId()), p); }
 function setTodayRoutine(id) { U.set('routineToday', { date: todayKey(), id }); }
@@ -1749,15 +1754,17 @@ function viewNudge() {
 
 /* ---- Shared: routine block ---- */
 let routineTab = new Date().getHours() < 15 ? 'am' : 'pm';
-function mountRoutine(container, onChange, rid) {
+function mountRoutine(container, onChange, rid, { edit = false } = {}) {
   const p = skinProfile();
-  const routine = rid ? routineSteps(routineMeta(rid), p) : activeRoutine(p);
+  let routine;
   const imgs = {};
   const draw = () => {
+    routine = rid ? routineSteps(routineMeta(rid), p) : activeRoutine(p);
     const today = getChecks()[todayKey()] || [];
     const steps = routineWithProducts(routine, routineTab);
     const coreDone = isDayDone(today);
-    const thumb = (x) => imgs[x.id] ? `<img class="mine-img" src="${imgs[x.id]}" alt="">` : `<span class="mine-img mine-letter" aria-hidden="true">${esc((x.name || '?').trim().charAt(0).toUpperCase())}</span>`;
+    // Only a real photo shows; products without one get no placeholder
+    const thumb = (x) => (imgs[x.id] ? `<img class="mine-img" src="${imgs[x.id]}" alt="">` : '');
     container.innerHTML = `
       <div class="tabs" role="tablist" aria-label="Routine time">
         <button class="tab" role="tab" id="tab-am" aria-controls="steps-panel" aria-selected="${routineTab === 'am'}" data-t="am">AM</button>
@@ -1765,7 +1772,7 @@ function mountRoutine(container, onChange, rid) {
       </div>
       <div id="steps-panel" role="tabpanel" aria-labelledby="tab-${routineTab}"><ul class="steps mt2" id="steps">
         ${steps.map((s) => `
-          <li class="step"><label>
+          <li class="step${edit ? ' swipe' : ''}" data-step="${s.id}"${s.custom ? ` data-prod="${s.mine[0]?.id || ''}"` : ''}${s.core ? ' data-core="1"' : ''}>${edit ? `<div class="swipe-content">` : ''}<label>
             <input type="checkbox" data-id="${s.id}" ${today.includes(s.id) ? 'checked' : ''}>
             <span class="box" aria-hidden="true"></span>
             <span class="txt">
@@ -1776,13 +1783,20 @@ function mountRoutine(container, onChange, rid) {
             </span>
           </label>
           ${s.mine.map((x) => `<div class="mine">${thumb(x)}<a class="grow mine-edit" href="#/edit-product/${x.id}"><span class="mine-name">${esc(x.name)}</span><span class="mine-sub">${s.custom ? 'Your product · own step' : 'Your product'}</span><span class="visually-hidden">, edit</span></a><button class="icon-btn mine-del" data-del="${x.id}" aria-label="Remove ${esc(x.name)} from your routine">×</button></div>`).join('')}
+          ${edit ? `</div>${s.core ? '' : `<button type="button" class="swipe-del" tabindex="-1" aria-label="Remove ${esc(s.name)} from this routine">Remove</button>`}` : ''}
           </li>`).join('')}
       </ul></div>
+      ${edit ? `<p class="small muted swipe-hint">${routine.hiddenCount ? `${routine.hiddenCount} step${routine.hiddenCount === 1 ? '' : 's'} removed · <button type="button" class="link-btn underline small" id="restoreSteps">Restore</button>` : 'Swipe a step left to remove it.'}</p>` : ''}
       <a class="add-product" href="#/add-product/${routineTab}${routine.rid ? `?r=${routine.rid}` : ''}">
         <span class="add-icon">${ICON.camera}</span>
         <span class="grow"><b>Add a product</b><span>Add what you use, with a photo if you like</span></span>
       </a>
       <p class="routine-status ${coreDone ? 'ok' : ''}" role="status">${coreStatus(today)}</p>`;
+    if (edit) bindSwipes(container, (li) => removeStep(li), draw);
+    $('#restoreSteps', container)?.addEventListener('click', () => {
+      setHiddenSteps(routine.rid, () => []);
+      toast('Steps restored.'); draw();
+    });
     $$('.tab', container).forEach((t) => t.addEventListener('click', () => { routineTab = t.dataset.t; draw(); $(`#tab-${routineTab}`, container).focus(); }));
     $$('.tab', container).forEach((t) => t.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { routineTab = routineTab === 'am' ? 'pm' : 'am'; draw(); $(`#tab-${routineTab}`, container).focus(); } }));
     $$('.mine-del', container).forEach((b) => b.addEventListener('click', async () => {
@@ -1804,12 +1818,89 @@ function mountRoutine(container, onChange, rid) {
       onChange && onChange();
     }));
   };
+  // Remove a step from this routine, or a product's own step (the product leaves this time of day)
+  function removeStep(li) {
+    const id = li.dataset.step, prodId = li.dataset.prod;
+    if (prodId) {
+      const x = getMyProducts().find((y) => y.id === prodId);
+      if (!x) return draw();
+      const places = productPlaces(x).filter((pl) => placeSlot(pl) !== routineTab);
+      saveMyProducts(places.length ? getMyProducts().map((y) => (y.id === x.id ? { ...y, places, slot: placeSlot(places[0]) } : y)) : getMyProducts().filter((y) => y.id !== x.id));
+      if (!places.length) Photos.delProduct(x.id).catch(() => {});
+      toast(`${x.name} removed.`);
+    } else {
+      setHiddenSteps(routine.rid, (h) => [...new Set([...h, id])]);
+      toggleStep(id, false);
+      toast(`${li.querySelector('.name')?.firstChild?.textContent?.trim() || 'Step'} removed. Restore it below.`);
+    }
+    draw();
+    onChange && onChange();
+  }
   draw();
   if (getMyProducts().length) Photos.productBlobs().then((b) => {
     if (!container.isConnected) return;
     Object.entries(b).forEach(([id, blob]) => { imgs[id] = blobUrl(blob); });
     draw();
   }).catch(() => {});
+}
+
+/* ---- Swipe left on a routine step to remove it (Routine tab) ---- */
+function bindSwipes(container, onRemove) {
+  const OPEN = 96, FULL = 0.55;
+  const closeAll = (except) => $$('.swipe.open', container).forEach((li) => { if (li !== except) { li.classList.remove('open'); $('.swipe-content', li).style.transform = ''; const b = $('.swipe-del', li); if (b) b.tabIndex = -1; } });
+  $$('.swipe', container).forEach((li) => {
+    const content = $('.swipe-content', li), del = $('.swipe-del', li);
+    let x0 = 0, y0 = 0, dx = 0, dragging = false, decided = false, moved = false;
+    li.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      x0 = e.clientX; y0 = e.clientY; dx = 0; dragging = true; decided = false; moved = false;
+    });
+    li.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const mx = e.clientX - x0, my = e.clientY - y0;
+      if (!decided) {
+        if (Math.abs(mx) < 8 && Math.abs(my) < 8) return;
+        decided = true;
+        if (Math.abs(my) > Math.abs(mx)) { dragging = false; return; } // a scroll, not a swipe
+        closeAll(li);
+        content.style.transition = 'none';
+        li.setPointerCapture?.(e.pointerId);
+      }
+      moved = true;
+      const base = li.classList.contains('open') ? -OPEN : 0;
+      dx = Math.min(0, base + mx);
+      if (li.dataset.core) dx = Math.max(dx, -24); // core steps only give a little
+      content.style.transform = `translateX(${dx}px)`;
+    });
+    const end = () => {
+      if (!dragging) return;
+      dragging = false;
+      content.style.transition = '';
+      if (!moved) return;
+      if (li.dataset.core) {
+        content.style.transform = '';
+        if (dx < -16) toast('Cleanse, moisturize and SPF stay: they count your day.');
+        return;
+      }
+      if (dx < -li.offsetWidth * FULL) { content.style.transform = 'translateX(-100%)'; setTimeout(() => onRemove(li), reduceMotion() ? 0 : 180); return; }
+      const open = dx < -OPEN / 2;
+      li.classList.toggle('open', open);
+      content.style.transform = open ? `translateX(${-OPEN}px)` : '';
+      if (del) del.tabIndex = open ? 0 : -1;
+    };
+    li.addEventListener('pointerup', end);
+    li.addEventListener('pointercancel', end);
+    // A swipe is not a tap: don't tick the checkbox or follow a link after dragging
+    li.addEventListener('click', (e) => { if (moved) { e.preventDefault(); e.stopPropagation(); moved = false; } }, true);
+    del?.addEventListener('click', () => onRemove(li));
+  });
+  // Keyboard: Delete or Backspace on a focused step's checkbox removes it (core steps stay)
+  $$('.swipe input[type=checkbox]', container).forEach((cb) => cb.addEventListener('keydown', (e) => {
+    const li = cb.closest('.swipe');
+    if ((e.key === 'Delete' || e.key === 'Backspace') && !li.dataset.core) { e.preventDefault(); onRemove(li); }
+  }));
+  const outside = (e) => { if (!container.isConnected) return document.removeEventListener('pointerdown', outside); if (!e.target.closest('.swipe.open')) closeAll(); };
+  document.addEventListener('pointerdown', outside);
 }
 
 /* ---- My products (Plus): photos of the user's own products, placed in their routine ---- */
@@ -2261,7 +2352,7 @@ function viewRoutine() {
         </details>` : ''}
       </div>
     </section>`, { tabbar: 'routine' });
-  mountRoutine($('#routine'), null, routineView);
+  mountRoutine($('#routine'), null, routineView, { edit: true });
   $$('.rpick').forEach((b) => b.addEventListener('click', () => { routineView = b.dataset.r; viewRoutine(); $(`.rpick[data-r="${routineView}"]`)?.focus(); }));
   bindReminders();
 }
