@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.19.0';
+const APP_VERSION = '1.19.1';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -976,6 +976,7 @@ const ICON = {
   camera: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="7" width="18" height="13"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8.5 7l1.5-3h4l1.5 3"/></svg>',
   ask: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3.5 4.5h17v12h-9l-5 4v-4h-3z"/><path d="M12 7.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/></svg>',
   send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
+  pencil: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 7l3 3"/></svg>',
   lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>',
   spark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></svg>',
 };
@@ -2317,6 +2318,14 @@ function routinesPanel() {
     </section>`;
 }
 
+/* Routine names: 1-30 characters, and no two routines with the same name (Home shows them side by side). */
+const cleanName = (v) => v.trim().replace(/\s+/g, ' ').slice(0, 30);
+function routineNameError(name, exceptId) {
+  if (!name) return 'Give the routine a name.';
+  if (getRoutines().some((r) => r.id !== exceptId && r.name.toLowerCase() === name.toLowerCase())) return `You already have a routine called ${name}.`;
+  return '';
+}
+
 /* ---- Add or edit a routine ---- */
 async function copyProducts(fromId, toId) {
   const src = getMyProducts().filter((x) => productRoutine(x) === fromId);
@@ -2356,15 +2365,18 @@ function viewRoutineForm(editId) {
   const isDef = meta && meta.id === defaultRoutineId();
   render(`${backBar(meta ? 'Edit routine' : 'New routine')}
     <header class="page-head">
-      <h1 class="h1">${meta ? esc(meta.name) : 'New routine'}</h1>
+      <div class="rtitle" id="rTitle">
+        <h1 class="h1">${meta ? esc(meta.name) : 'New routine'}</h1>
+        ${meta ? `<button type="button" class="icon-btn rename-pen" id="rRename" aria-label="Rename ${esc(meta.name)}">${ICON.pencil}</button>` : ''}
+      </div>
       <p class="sub">${meta ? esc(routineSub(meta)) : 'Start from one you have, then add your own products'}</p>
     </header>
     <form id="rForm" novalidate>
-      <section class="panel">
+      ${meta ? '' : `<section class="panel">
         <label class="field"><span class="label">Name</span>
-          <input class="input mt1" id="rName" maxlength="30" autocomplete="off" required value="${esc(meta ? meta.name : `Routine ${list.length + 1}`)}"></label>
+          <input class="input mt1" id="rName" maxlength="30" autocomplete="off" required value="${esc((() => { let n = list.length + 1; while (list.some((r) => r.name === `Routine ${n}`)) n++; return `Routine ${n}`; })())}"></label>
         <p class="small muted mt1">For example Weekdays, Weekends or Retinol night.</p>
-      </section>
+      </section>`}
       ${meta ? '' : `<section class="panel">
         <fieldset class="place-group"><legend class="label">Start from</legend>
           ${opt('nara', "Nara's routine for your skin", 'The steps from your skin results', true)}
@@ -2373,20 +2385,15 @@ function viewRoutineForm(editId) {
         </fieldset>
       </section>`}
       ${meta && isPlus() ? `<section class="panel"><label class="check"><input type="checkbox" id="rDefault" ${isDef ? 'checked disabled' : ''}><span class="box" aria-hidden="true"></span><span>Use this routine every day unless I switch on Home</span></label></section>` : ''}
-      <button class="btn primary block mt3" type="submit">${meta ? 'Save' : 'Add routine'}</button>
+      ${meta ? '' : '<button class="btn primary block mt3" type="submit">Add routine</button>'}
       ${meta && list.length > 1 && isPlus() ? '<button class="btn block mt2" type="button" id="rDelete">Delete this routine</button>' : ''}
     </form>`, { tabbar: 'routine' });
   bindBack();
   $('#rForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const name = $('#rName').value.trim().replace(/\s+/g, ' ');
-    if (!name) { $('#rName').setAttribute('aria-invalid', 'true'); $('#rName').focus(); return toast('Give the routine a name.'); }
-    if (meta) {
-      saveRoutines(getRoutines().map((r) => (r.id === meta.id ? { ...r, name } : r)));
-      if ($('#rDefault')?.checked) U.set('defaultRoutine', meta.id);
-      toast('Routine saved.');
-      return go('#/routine', true);
-    }
+    if (meta) return;
+    const name = cleanName($('#rName').value), err = routineNameError(name);
+    if (err) { $('#rName').setAttribute('aria-invalid', 'true'); $('#rName').focus(); return toast(err); }
     const from = $$('input[name=from]').find((x) => x.checked)?.value || 'nara';
     const id = newId();
     let r = { id, name, source: 'nara' };
@@ -2402,6 +2409,34 @@ function viewRoutineForm(editId) {
     routineView = id;
     toast(`${name} added. Switch to it on Home any day.`);
     go('#/routine', true);
+  });
+  $('#rDefault')?.addEventListener('change', (e) => {
+    if (!e.target.checked) return;
+    U.set('defaultRoutine', meta.id);
+    e.target.disabled = true;
+    toast(`${meta.name} is now your default.`);
+  });
+  // Rename: the pencil turns the title into a small field, saved in place
+  $('#rRename')?.addEventListener('click', () => {
+    const box = $('#rTitle'), cur = routineMeta(meta.id).name;
+    box.innerHTML = `<form class="rename-form" id="renameForm" novalidate>
+        <label class="visually-hidden" for="renameInput">Routine name</label>
+        <input class="input rename-input" id="renameInput" maxlength="30" autocomplete="off" required value="${esc(cur)}">
+        <div class="row rename-btns"><button class="btn primary sm" type="submit">Save</button><button class="btn sm" type="button" id="renameCancel">Cancel</button></div>
+        <p class="small rename-err" id="renameErr" role="alert"></p>
+      </form>`;
+    const input = $('#renameInput');
+    input.focus(); input.select();
+    $('#renameCancel').addEventListener('click', () => viewRoutineForm(meta.id));
+    $('#renameForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = cleanName(input.value), err = routineNameError(name, meta.id);
+      if (err) { input.setAttribute('aria-invalid', 'true'); $('#renameErr').textContent = err; input.focus(); return; }
+      saveRoutines(getRoutines().map((r) => (r.id === meta.id ? { ...r, name } : r)));
+      toast(`Renamed to ${name}.`);
+      viewRoutineForm(meta.id);
+      $('#rRename')?.focus();
+    });
   });
   $('#rDelete')?.addEventListener('click', async () => {
     if (!confirm(`Delete ${meta.name}? Its products and their photos are removed too.`)) return;
@@ -2879,7 +2914,9 @@ function bindPlan(r) {
     let id;
     if (list.length < MAX_ROUTINES) {
       id = newId();
-      saveRoutines([...list, { id, name: list.some((x) => x.name === 'From my analysis') ? `Analysis ${fmtDate(entry.date, { day: 'numeric', month: 'short' })}` : 'From my analysis', ...entry }]);
+      let name = 'From my analysis', n = 2;
+      while (list.some((x) => x.name.toLowerCase() === name.toLowerCase())) name = `From my analysis ${n++}`;
+      saveRoutines([...list, { id, name, ...entry }]);
     } else {
       const cur = routineMeta(defaultRoutineId());
       if (!confirm(`You have 3 routines. Replace ${cur.name} with this one? Its products stay.`)) return;

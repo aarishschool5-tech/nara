@@ -986,3 +986,14 @@ html.zoomable { touch-action: manipulation; }
 .radio-row .grow span { display: block; font-size: 13px; color: var(--ink-72); }
 
 .check.radio-row input:checked + .box::after { border: 0; width: 8px; height: 8px; background: var(--bg); transform: none; left: 50%; top: 50%; margin: -4px 0 0 -4px; }
+
+/* Rename a routine: a quiet pencil beside its name, on the routine's own page */
+.rtitle { display: flex; align-items: center; gap: var(--s1); }
+.rtitle .h1 { min-width: 0; overflow-wrap: anywhere; }
+.rename-pen { flex: none; color: var(--ink-72); }
+.rename-pen svg { width: 18px; height: 18px; }
+.rename-form { width: 100%; }
+.rename-input { font-family: var(--serif); font-size: 28px; padding: 6px 10px; }
+.rename-btns { gap: var(--s1); margin-top: var(--s1); }
+.rename-err { color: #9E1B32; margin-top: var(--s1); }
+.rename-err:empty { display: none; }
