@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.19.3';
+const APP_VERSION = '1.20.0';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -1775,7 +1775,7 @@ function mountRoutine(container, onChange, rid) {
               ${s.meta ? `<span class="step-meta" style="display:block">${esc(s.meta)}</span>` : ''}
             </span>
           </label>
-          ${s.mine.map((x) => `<div class="mine">${thumb(x)}<span class="grow"><span class="mine-name">${esc(x.name)}</span><span class="mine-sub">${s.custom ? 'Your product · own step' : 'Your product'}</span></span><button class="icon-btn mine-del" data-del="${x.id}" aria-label="Remove ${esc(x.name)} from your routine">×</button></div>`).join('')}
+          ${s.mine.map((x) => `<div class="mine">${thumb(x)}<a class="grow mine-edit" href="#/edit-product/${x.id}"><span class="mine-name">${esc(x.name)}</span><span class="mine-sub">${s.custom ? 'Your product · own step' : 'Your product'}</span><span class="visually-hidden">, edit</span></a><button class="icon-btn mine-del" data-del="${x.id}" aria-label="Remove ${esc(x.name)} from your routine">×</button></div>`).join('')}
           </li>`).join('')}
       </ul></div>
       <a class="add-product" href="#/add-product/${routineTab}${routine.rid ? `?r=${routine.rid}` : ''}">
@@ -2265,7 +2265,6 @@ function viewRoutine() {
     </section>`, { tabbar: 'routine' });
   mountRoutine($('#routine'), null, routineView);
   $$('.rpick').forEach((b) => b.addEventListener('click', () => { routineView = b.dataset.r; viewRoutine(); $(`.rpick[data-r="${routineView}"]`)?.focus(); }));
-  $('#useToday')?.addEventListener('click', () => { setTodayRoutine(routineView); toast(`Today: ${routineMeta(routineView).name}.`); viewRoutine(); });
   bindReminders();
 }
 
@@ -2286,8 +2285,7 @@ function routinePicker() {
   return `
       <div class="rswitch" role="group" aria-label="Routine shown">
         ${u.map((r) => `<button type="button" class="rpick" data-r="${r.id}" aria-pressed="${r.id === routineView}">${esc(r.name)}${r.id === today ? '<span class="rtag">Today</span>' : ''}</button>`).join('')}
-      </div>
-      ${routineView !== today ? `<p class="small muted rnote">Not today's routine. <button type="button" class="link-btn underline small" id="useToday">Use it today</button></p>` : ''}`;
+      </div>`;
 }
 function routineSub(r) {
   const n = getMyProducts().filter((x) => productRoutine(x) === r.id).length;
@@ -2324,6 +2322,31 @@ function routineNameError(name, exceptId) {
   if (!name) return 'Give the routine a name.';
   if (getRoutines().some((r) => r.id !== exceptId && r.name.toLowerCase() === name.toLowerCase())) return `You already have a routine called ${name}.`;
   return '';
+}
+
+/* The products an analysis plan names (not "look for" suggestions) become the routine's own products,
+   so they can be renamed, given a photo, moved or removed like any other. */
+function addPlanProducts(plan, rid) {
+  const steps = planToRoutine(plan, skinProfile());
+  const byName = new Map();
+  for (const slot of ['am', 'pm']) {
+    for (const st of steps[slot]) {
+      if (!st.fromPlan || st.need) continue;
+      const name = String(st.prod || '').trim().slice(0, 60);
+      if (name.length < 3) continue;
+      const key = name.toLowerCase();
+      if (!byName.has(key)) byName.set(key, { id: newId(), name, places: [], slot, photo: false, addedAt: Date.now(), routineId: rid });
+      byName.get(key).places.push(st.id);
+    }
+  }
+  if (byName.size) saveMyProducts([...getMyProducts(), ...byName.values()]);
+}
+// A name no other routine has: "From my analysis", then "From my analysis 2" ...
+function freeRoutineName(base) {
+  const list = getRoutines();
+  let name = base, n = 2;
+  while (list.some((x) => x.name.toLowerCase() === name.toLowerCase())) name = `${base} ${n++}`;
+  return name;
 }
 
 /* Delete a routine with its products and their photos. Always leaves at least one routine. */
@@ -2398,7 +2421,8 @@ function viewRoutineForm(editId) {
         <fieldset class="place-group"><legend class="label">Start from</legend>
           ${opt('nara', "Nara's routine for your skin", 'The steps from your skin results', true)}
           ${list.map((r) => opt(`copy:${r.id}`, `A copy of ${esc(r.name)}`, 'Same steps and your products', false)).join('')}
-          ${plans.map((h) => opt(`plan:${h.id}`, 'An adjusted routine from your analysis', esc(fmtDate(String(h.r.date).slice(0, 10), { day: 'numeric', month: 'long' })), false)).join('')}
+          ${plans.map((h) => opt(`plan:${h.id}`, 'An adjusted routine from your analysis', `${esc(fmtDate(String(h.r.date).slice(0, 10), { day: 'numeric', month: 'long' }))} · with its products`, false)).join('')}
+          ${opt('analyze', 'A new routine analysis', 'Show Nara what you use. Its adjusted routine becomes this one', false)}
         </fieldset>
       </section>`}
       ${meta && isPlus() ? `<section class="panel"><label class="check"><input type="checkbox" id="rDefault" ${isDef ? 'checked disabled' : ''}><span class="box" aria-hidden="true"></span><span>Use this routine every day unless I switch on Home</span></label></section>` : ''}
@@ -2412,6 +2436,11 @@ function viewRoutineForm(editId) {
     const name = cleanName($('#rName').value), err = routineNameError(name);
     if (err) { $('#rName').setAttribute('aria-invalid', 'true'); $('#rName').focus(); return toast(err); }
     const from = $$('input[name=from]').find((x) => x.checked)?.value || 'nara';
+    if (from === 'analyze') {
+      // The routine is made when the analysis is done and they tap "Add as ..." on its result
+      U.set('pendingRoutine', { name, at: Date.now() });
+      return go('#/analysis');
+    }
     const id = newId();
     let r = { id, name, source: 'nara' };
     if (from.startsWith('copy:')) {
@@ -2423,6 +2452,7 @@ function viewRoutineForm(editId) {
     }
     saveRoutines([...getRoutines(), r]);
     if (from.startsWith('copy:')) await copyProducts(from.slice(5), id);
+    if (from.startsWith('plan:') && r.plan) addPlanProducts(r.plan, id);
     routineView = id;
     toast(`${name} added. Switch to it on Home any day.`);
     go('#/routine', true);
@@ -2907,8 +2937,13 @@ function planPanel(r) {
       <div class="panel-head"><h2>Your adjusted routine</h2></div>
       ${r.plan.changes ? `<p class="small muted">${esc(r.plan.changes)}</p>` : ''}
       ${list('Morning', r.plan.am)}${list('Evening', r.plan.pm)}
-      ${current ? '<p class="label mt3 plan-current">Saved in your routines</p>' : '<button type="button" class="btn primary block mt3 use-plan">Use this as my routine</button>'}
+      ${current ? '<p class="label mt3 plan-current">Saved in your routines</p>' : `<button type="button" class="btn primary block mt3 use-plan">${pendingRoutine() ? `Add as ${esc(pendingRoutine().name)}` : 'Use this as my routine'}</button>`}
     </section>`;
+}
+// Set when someone picks "A new routine analysis" while adding a routine; good for two hours.
+function pendingRoutine() {
+  const x = U.get('pendingRoutine');
+  return x && Date.now() - x.at < 2 * 3600e3 ? x : null;
 }
 function bindPlan(r) {
   const b = $('.use-plan');
@@ -2918,20 +2953,22 @@ function bindPlan(r) {
     const list = getRoutines();
     const entry = { source: 'plan', plan: r.plan, analysisId: r.id, date: String(r.date || todayKey()).slice(0, 10) };
     let id;
+    const pending = pendingRoutine();
+    U.del('pendingRoutine');
     if (list.length < MAX_ROUTINES) {
       id = newId();
-      let name = 'From my analysis', n = 2;
-      while (list.some((x) => x.name.toLowerCase() === name.toLowerCase())) name = `From my analysis ${n++}`;
+      const name = freeRoutineName(pending?.name || 'From my analysis');
       saveRoutines([...list, { id, name, ...entry }]);
+      addPlanProducts(entry.plan, id);
     } else {
       const cur = routineMeta(defaultRoutineId());
       if (!confirm(`You have 3 routines. Replace ${cur.name} with this one? Its products stay.`)) return;
       id = cur.id;
       saveRoutines(list.map((x) => (x.id === id ? { ...x, ...entry } : x)));
     }
-    U.set('defaultRoutine', id);
+    if (!pending) U.set('defaultRoutine', id);
     routineView = id;
-    toast('Added to your routines and set as your default.');
+    toast(pending ? `${routineMeta(id).name} added. Switch to it on Home any day.` : 'Added to your routines and set as your default.');
     go('#/routine');
   });
 }
@@ -3760,7 +3797,7 @@ function viewPlus(sub) {
 }
 
 /* ---- Add a product (Plus): photo + name + where it goes in the routine ---- */
-function viewAddProduct(slot) {
+function viewAddProduct(slot, editId) {
   if (!isPlus()) {
     render(`
       <div class="topbar"><a class="icon-btn" href="#/routine" id="back" aria-label="Back">${ICON.back}</a><span class="label">Add a product</span><span style="width:44px"></span></div>
@@ -3775,22 +3812,26 @@ function viewAddProduct(slot) {
     $('#back').addEventListener('click', back); $('#notNow').addEventListener('click', back);
     return;
   }
-  const wantR = new URLSearchParams(location.hash.split('?')[1] || '').get('r');
+  const editing = editId ? getMyProducts().find((x) => x.id === editId) : null;
+  if (editId && !editing) return go('#/routine', true);
+  if (editing) slot = productSlots(editing)[0] || 'am';
+  const wantR = editing ? productRoutine(editing) : new URLSearchParams(location.hash.split('?')[1] || '').get('r');
   const rid = usableRoutines().some((r) => r.id === wantR) ? wantR : todayRoutineId();
   const routine = routineSteps(routineMeta(rid));
+  const placed = new Set(editing ? productPlaces(editing) : []);
   const order = slot === 'am' ? ['am', 'pm'] : ['pm', 'am'];
   const opt = (val, label, on) => `<label class="check"><input type="checkbox" name="place" value="${val}" ${on ? 'checked' : ''}><span class="box" aria-hidden="true"></span><span>${label}</span></label>`;
   const group = (sl) => `
       <fieldset class="place-group">
         <legend class="label">${sl === 'am' ? 'Morning' : 'Evening'}</legend>
-        ${routine[sl].map((st) => opt(st.id, esc(st.name), false)).join('')}
-        ${opt(`new:${sl}`, 'Its own step', false)}
+        ${routine[sl].map((st) => opt(st.id, esc(st.name), placed.has(st.id))).join('')}
+        ${opt(`new:${sl}`, 'Its own step', placed.has(`new:${sl}`))}
       </fieldset>`;
   render(`
-    <div class="topbar"><a class="icon-btn" href="#/routine" id="back" aria-label="Back">${ICON.back}</a><span class="label">Add a product</span><span style="width:44px"></span></div>
+    <div class="topbar"><a class="icon-btn" href="#/routine" id="back" aria-label="Back">${ICON.back}</a><span class="label">${editing ? 'Edit product' : 'Add a product'}</span><span style="width:44px"></span></div>
     <header class="page-head">
-      <h1 class="h1">Add a product</h1>
-      <p class="sub">${usableRoutines().length > 1 ? `Adding to ${esc(routine.name)}` : 'It shows up in your routine, ready to check off'}</p>
+      <h1 class="h1">${editing ? 'Edit product' : 'Add a product'}</h1>
+      <p class="sub">${editing ? (usableRoutines().length > 1 ? `In ${esc(routine.name)}` : 'In your routine') : usableRoutines().length > 1 ? `Adding to ${esc(routine.name)}` : 'It shows up in your routine, ready to check off'}</p>
     </header>
     <form id="addForm" novalidate>
       <section class="panel">
@@ -3806,14 +3847,15 @@ function viewAddProduct(slot) {
       </section>
       <section class="panel">
         <label class="field"><span class="label">Product name</span>
-          <input class="input mt1" id="prodName" maxlength="60" autocomplete="off" placeholder="e.g. CeraVe Moisturizing Cream" required></label>
+          <input class="input mt1" id="prodName" maxlength="60" autocomplete="off" placeholder="e.g. CeraVe Moisturizing Cream" required value="${editing ? esc(editing.name) : ''}"></label>
       </section>
       <section class="panel">
         <div class="panel-head"><h2>Where it goes</h2></div>
         <p class="small muted" style="margin:-8px 0 16px">Pick every step you use it in, morning and evening.</p>
         ${order.map(group).join('')}
       </section>
-      <button class="btn primary block mt3" type="submit" id="save">Add to my routine</button>
+      <button class="btn primary block mt3" type="submit" id="save">${editing ? 'Save changes' : 'Add to my routine'}</button>
+      ${editing ? '<p class="center mt3"><button type="button" class="link-btn underline small" id="prodRemove">Remove from routine</button></p>' : ''}
     </form>`, { tabbar: 'routine' });
 
   $('#back').addEventListener('click', (e) => { e.preventDefault(); history.length > 1 ? history.back() : go('#/routine'); });
@@ -3831,20 +3873,31 @@ function viewAddProduct(slot) {
     catch { toast("That photo couldn't be read. Try another."); }
   }));
   $('#prodClear').addEventListener('click', () => { blob = null; showPhoto(); });
+  if (editing?.photo) Photos.productBlobs().then((b) => { if (b[editing.id] && !blob && $('#prodPreview')) { blob = b[editing.id]; showPhoto(); } }).catch(() => {});
+  $('#prodRemove')?.addEventListener('click', async () => {
+    if (!confirm(`Remove ${editing.name} from your routine?`)) return;
+    saveMyProducts(getMyProducts().filter((y) => y.id !== editing.id));
+    await Photos.delProduct(editing.id).catch(() => {});
+    toast(`${editing.name} removed.`);
+    go('#/routine', true);
+  });
   $('#addForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const name = $('#prodName').value.trim();
     if (!name) { $('#prodName').setAttribute('aria-invalid', 'true'); $('#prodName').focus(); return toast('Give the product a name.'); }
     const places = $$('input[name=place]:checked').map((c) => c.value);
     if (!places.length) return toast('Pick at least one place in your routine.');
-    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    const item = { id, name, places, slot: placeSlot(places[0]), photo: !!blob, addedAt: Date.now(), routineId: rid };
+    const id = editing ? editing.id : newId();
+    const item = editing
+      ? { ...editing, name, places, slot: placeSlot(places[0]), photo: !!blob, step: undefined }
+      : { id, name, places, slot: placeSlot(places[0]), photo: !!blob, addedAt: Date.now(), routineId: rid };
     $('#save').disabled = true;
     try {
       if (blob) await Photos.putProduct(id, blob);
-      saveMyProducts([...getMyProducts(), item]);
+      else if (editing?.photo) await Photos.delProduct(id).catch(() => {});
+      saveMyProducts(editing ? getMyProducts().map((y) => (y.id === id ? item : y)) : [...getMyProducts(), item]);
       routineTab = productSlots(item).includes(routineTab) ? routineTab : item.slot;
-      toast(`${name} added to your routine.`);
+      toast(editing ? `${name} saved.` : `${name} added to your routine.`);
       go('#/routine', true);
     } catch {
       $('#save').disabled = false;
@@ -4247,6 +4300,7 @@ function route() {
   if (path === '/plus') return viewPlus();
   if (path === '/plus/welcome') return viewPlus('welcome');
   if ((m = path.match(/^\/add-product\/(am|pm)$/))) return viewAddProduct(m[1]);
+  if ((m = path.match(/^\/edit-product\/([\w-]+)$/))) return viewAddProduct(null, m[1]);
   if (path === '/scan') return viewScan(token);
   if ((m = path.match(/^\/scan\/(\d+)$/))) return viewScan(token, m[1]);
   if (path === '/analysis') return viewAnalysis(token);
