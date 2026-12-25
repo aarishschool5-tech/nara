@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.19.1';
+const APP_VERSION = '1.19.2';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -2326,6 +2326,21 @@ function routineNameError(name, exceptId) {
   return '';
 }
 
+/* Delete a routine with its products and their photos. Always leaves at least one routine. */
+async function deleteRoutine(meta) {
+  if (getRoutines().length < 2) return;
+  if (!confirm(`Delete ${meta.name}? Its products and their photos are removed too.`)) return;
+  const gone = getMyProducts().filter((x) => productRoutine(x) === meta.id);
+  for (const x of gone) await Photos.delProduct(x.id).catch(() => {});
+  saveMyProducts(getMyProducts().filter((x) => productRoutine(x) !== meta.id));
+  const rest = getRoutines().filter((r) => r.id !== meta.id);
+  saveRoutines(rest);
+  if (U.get('defaultRoutine') === meta.id) U.set('defaultRoutine', rest[0].id);
+  if (U.get('routineToday')?.id === meta.id) U.del('routineToday');
+  toast(`${meta.name} deleted.`);
+  go('#/routine', true);
+}
+
 /* ---- Add or edit a routine ---- */
 async function copyProducts(fromId, toId) {
   const src = getMyProducts().filter((x) => productRoutine(x) === fromId);
@@ -2355,8 +2370,10 @@ function viewRoutineForm(editId) {
         <p class="mt2">A weekday routine, a gentler weekend one, a treatment night. Switch between them from Home whenever your day calls for it.</p>
       </section>
       <a class="btn primary block mt3" href="#/plus">See Nara Plus</a>
-      <a class="btn block mt2" href="#/routine" id="notNow">Not now</a>`, { tabbar: 'routine' });
+      <a class="btn block mt2" href="#/routine" id="notNow">Not now</a>
+      ${meta ? `<p class="center mt3"><button type="button" class="link-btn underline small" id="rDelete">Delete ${esc(meta.name)}</button></p>` : ''}`, { tabbar: 'routine' });
     bindBack(); $('#notNow').addEventListener('click', (e) => { e.preventDefault(); history.length > 1 ? history.back() : go('#/routine'); });
+    $('#rDelete')?.addEventListener('click', () => deleteRoutine(meta));
     return;
   }
   if (!editId && list.length >= MAX_ROUTINES) { toast('You have 3 routines already. Delete one to add another.'); return go('#/routine', true); }
@@ -2438,18 +2455,7 @@ function viewRoutineForm(editId) {
       $('#rRename')?.focus();
     });
   });
-  $('#rDelete')?.addEventListener('click', async () => {
-    if (!confirm(`Delete ${meta.name}? Its products and their photos are removed too.`)) return;
-    const gone = getMyProducts().filter((x) => productRoutine(x) === meta.id);
-    for (const x of gone) await Photos.delProduct(x.id).catch(() => {});
-    saveMyProducts(getMyProducts().filter((x) => productRoutine(x) !== meta.id));
-    const rest = getRoutines().filter((r) => r.id !== meta.id);
-    saveRoutines(rest);
-    if (U.get('defaultRoutine') === meta.id) U.set('defaultRoutine', rest[0].id);
-    if (U.get('routineToday')?.id === meta.id) U.del('routineToday');
-    toast(`${meta.name} deleted.`);
-    go('#/routine', true);
-  });
+  $('#rDelete')?.addEventListener('click', () => deleteRoutine(meta));
 }
 
 /* ---- Learn ---- */
