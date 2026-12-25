@@ -1004,3 +1004,6 @@ html.zoomable { touch-action: manipulation; }
 .ai-tag { font-size: 11px; color: var(--ink-72); letter-spacing: 0.02em; padding-left: 2px; }
 
 .mine-edit { text-decoration: none; color: inherit; min-height: 44px; display: flex; flex-direction: column; justify-content: center; }
+
+.from-pick { margin: 0 0 var(--s2) calc(22px + var(--s2)); }
+.from-pick select { width: 100%; }

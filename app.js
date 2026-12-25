@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.20.1';
+const APP_VERSION = '1.20.2';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -2239,10 +2239,10 @@ function viewRoutine() {
       <h1 class="h1">Your routine</h1>
       <p class="sub">${p.personalized ? `Tailored for ${esc(p.label.toLowerCase())} skin` : 'A gentle starter routine'}</p>
     </header>
+    ${analysisCard(true)}
     ${!p.personalized ? `<a class="banner panel" href="#/quiz/${firstUnanswered()}"><span><strong>Finish your skin quiz to personalize your routine</strong></span><span class="arrow" aria-hidden="true">→</span></a>` : ''}
     <section class="panel" aria-label="Routine steps">${routinePicker()}<div id="routine"></div></section>
     ${routinesPanel()}
-    ${analysisCard(true)}
     <section class="panel" id="reminders">
       <div class="panel-head"><h2>Reminders</h2></div>
       ${reminderBody()}
@@ -2401,6 +2401,7 @@ function viewRoutineForm(editId) {
   const plans = analysisHistory().filter((h) => h.r?.plan && (h.r.plan.am?.length || h.r.plan.pm?.length)).slice(0, 5);
   const opt = (val, label, sub, on) => `<label class="check radio-row"><input type="radio" name="from" value="${val}" ${on ? 'checked' : ''}><span class="box" aria-hidden="true"></span><span class="grow"><b>${label}</b>${sub ? `<span>${sub}</span>` : ''}</span></label>`;
   const isDef = meta && meta.id === defaultRoutineId();
+  const copyChoices = [...list.map((r) => [r.id, r.name]), ...(list.some((r) => r.source === 'nara') ? [] : [['nara', "Nara's routine for your skin"]])];
   render(`${backBar(meta ? 'Edit routine' : 'New routine')}
     <header class="page-head">
       <div class="rtitle" id="rTitle">
@@ -2417,10 +2418,13 @@ function viewRoutineForm(editId) {
       </section>`}
       ${meta ? '' : `<section class="panel">
         <fieldset class="place-group"><legend class="label">Start from</legend>
-          ${opt('nara', "Nara's routine for your skin", 'The steps from your skin results', true)}
-          ${list.map((r) => opt(`copy:${r.id}`, `A copy of ${esc(r.name)}`, 'Same steps and your products', false)).join('')}
-          ${plans.map((h) => opt(`plan:${h.id}`, 'An adjusted routine from your analysis', `${esc(fmtDate(String(h.r.date).slice(0, 10), { day: 'numeric', month: 'long' }))} · with its products`, false)).join('')}
+          ${opt('copy', copyChoices.length > 1 ? 'A copy of a routine you have' : `A copy of ${esc(copyChoices[0][1])}`, 'Same steps and your products', true)}
+          ${copyChoices.length > 1 ? `<div class="from-pick"><label class="visually-hidden" for="copyFrom">Routine to copy</label>
+            <select class="input" id="copyFrom">${copyChoices.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select></div>` : ''}
           ${opt('analyze', 'A new routine analysis', 'Show Nara what you use. Its adjusted routine becomes this one', false)}
+          ${plans.length ? `${opt('plan', 'A past routine analysis', 'Its adjusted routine, with its products', false)}
+          <div class="from-pick"><label class="visually-hidden" for="planFrom">Analysis date</label>
+            <select class="input" id="planFrom">${plans.map((h) => `<option value="${h.id}">${esc(fmtDate(String(h.r.date).slice(0, 10), { day: 'numeric', month: 'long', year: 'numeric' }))}</option>`).join('')}</select></div>` : ''}
         </fieldset>
       </section>`}
       ${meta && isPlus() ? `<section class="panel"><label class="check"><input type="checkbox" id="rDefault" ${isDef ? 'checked disabled' : ''}><span class="box" aria-hidden="true"></span><span>Use this routine every day unless I switch on Home</span></label></section>` : ''}
@@ -2433,7 +2437,10 @@ function viewRoutineForm(editId) {
     if (meta) return;
     const name = cleanName($('#rName').value), err = routineNameError(name);
     if (err) { $('#rName').setAttribute('aria-invalid', 'true'); $('#rName').focus(); return toast(err); }
-    const from = $$('input[name=from]').find((x) => x.checked)?.value || 'nara';
+    const kind = $$('input[name=from]').find((x) => x.checked)?.value || 'copy';
+    const from = kind === 'analyze' ? 'analyze'
+      : kind === 'plan' ? `plan:${$('#planFrom')?.value}`
+      : (() => { const v = $('#copyFrom')?.value || copyChoices[0][0]; return v === 'nara' ? 'nara' : `copy:${v}`; })();
     if (from === 'analyze') {
       // The routine is made when the analysis is done and they tap "Add as ..." on its result
       U.set('pendingRoutine', { name, at: Date.now() });
@@ -2455,6 +2462,7 @@ function viewRoutineForm(editId) {
     toast(`${name} added. Switch to it on Home any day.`);
     go('#/routine', true);
   });
+  [['#copyFrom', 'copy'], ['#planFrom', 'plan']].forEach(([sel, v]) => $(sel)?.addEventListener('change', () => { const r = $(`input[name=from][value="${v}"]`); if (r) r.checked = true; }));
   $('#rDefault')?.addEventListener('change', (e) => {
     if (!e.target.checked) return;
     U.set('defaultRoutine', meta.id);
