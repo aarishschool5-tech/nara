@@ -997,3 +997,8 @@ html.zoomable { touch-action: manipulation; }
 .rename-btns { gap: var(--s1); margin-top: var(--s1); }
 .rename-err { color: #9E1B32; margin-top: var(--s1); }
 .rename-err:empty { display: none; }
+
+/* Under every Ask Nara reply */
+.nara-msg { align-self: flex-start; max-width: 86%; display: flex; flex-direction: column; gap: 4px; }
+.nara-msg .bubble.nara { max-width: 100%; }
+.ai-tag { font-size: 11px; color: var(--ink-72); letter-spacing: 0.02em; padding-left: 2px; }

@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.19.2';
+const APP_VERSION = '1.19.3';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -3334,7 +3334,7 @@ function chatMessages() {
 }
 const chatBubble = (m) => m.role === 'user'
   ? `<p class="bubble me">${esc(m.text)}</p>`
-  : `<div class="bubble nara md">${md(m.text)}</div>`;
+  : `<div class="nara-msg"><div class="bubble nara md">${md(m.text)}</div><p class="ai-tag">Ask Nara is AI and can make mistakes</p></div>`;
 
 function viewAsk() {
   const p = skinProfile();
