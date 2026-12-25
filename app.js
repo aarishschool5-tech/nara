@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.20.0';
+const APP_VERSION = '1.20.1';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -1781,7 +1781,6 @@ function mountRoutine(container, onChange, rid) {
       <a class="add-product" href="#/add-product/${routineTab}${routine.rid ? `?r=${routine.rid}` : ''}">
         <span class="add-icon">${ICON.camera}</span>
         <span class="grow"><b>Add a product</b><span>Add what you use, with a photo if you like</span></span>
-        <span class="arrow" aria-hidden="true">+</span>
       </a>
       <p class="routine-status ${coreDone ? 'ok' : ''}" role="status">${coreStatus(today)}</p>`;
     $$('.tab', container).forEach((t) => t.addEventListener('click', () => { routineTab = t.dataset.t; draw(); $(`#tab-${routineTab}`, container).focus(); }));
@@ -2249,19 +2248,18 @@ function viewRoutine() {
       ${reminderBody()}
     </section>
     <section class="panel">
-      <div class="panel-head"><h2>How to approach your care</h2></div>
-      <ol class="principles">${info.principles.map(([a, b], i) => `<li><span class="n">${pad(i + 1)}</span><span><b>${esc(a)}</b>${esc(b)}</span></li>`).join('')}</ol>
-    </section>
-    ${notes.length ? `<section class="panel"><div class="panel-head"><h2>Adjusted for you</h2></div>
-      <ol class="principles">${notes.map(([a, b], i) => `<li><span class="n">${pad(i + 1)}</span><span><b>${esc(a)}</b>${esc(b)}</span></li>`).join('')}</ol>
-      <p class="note mt3">${NOT_MEDICAL}</p></section>` : ''}
-    <section class="panel">
-      <div class="panel-head"><h2>Ground rules</h2></div>
-      <ol class="principles">
-        <li><span class="n">01</span><span><b>Core steps count.</b>Morning cleanse, moisturize and SPF mark the day on your calendar.</span></li>
-        <li><span class="n">02</span><span><b>Thin to thick.</b>Watery textures first, creams last, SPF on top in the morning.</span></li>
-        <li><span class="n">03</span><span><b>One new product at a time.</b>Give each two weeks before adding another.</span></li>
-      </ol>
+      <div class="panel-head"><h2>Guide for your skin</h2></div>
+      <div class="accs">
+        <details class="acc">
+          <summary><span><span class="acc-title">How to approach your care</span><span class="acc-meta">${info.principles.length} principles for ${p.personalized ? esc(p.label.toLowerCase()) : 'your'} skin</span></span></summary>
+          <div class="acc-body"><ol class="principles">${info.principles.map(([a, b], i) => `<li><span class="n">${pad(i + 1)}</span><span><b>${esc(a)}</b>${esc(b)}</span></li>`).join('')}</ol></div>
+        </details>
+        ${notes.length ? `<details class="acc">
+          <summary><span><span class="acc-title">Adjusted for you</span><span class="acc-meta">${esc(notes.map(([a]) => a).join(', '))}</span></span></summary>
+          <div class="acc-body"><ol class="principles">${notes.map(([a, b], i) => `<li><span class="n">${pad(i + 1)}</span><span><b>${esc(a)}</b>${esc(b)}</span></li>`).join('')}</ol>
+          <p class="note mt3">${NOT_MEDICAL}</p></div>
+        </details>` : ''}
+      </div>
     </section>`, { tabbar: 'routine' });
   mountRoutine($('#routine'), null, routineView);
   $$('.rpick').forEach((b) => b.addEventListener('click', () => { routineView = b.dataset.r; viewRoutine(); $(`.rpick[data-r="${routineView}"]`)?.focus(); }));
@@ -2284,7 +2282,7 @@ function routinePicker() {
   if (u.length < 2) return '';
   return `
       <div class="rswitch" role="group" aria-label="Routine shown">
-        ${u.map((r) => `<button type="button" class="rpick" data-r="${r.id}" aria-pressed="${r.id === routineView}">${esc(r.name)}${r.id === today ? '<span class="rtag">Today</span>' : ''}</button>`).join('')}
+        ${u.map((r) => `<button type="button" class="rpick" data-r="${r.id}" aria-pressed="${r.id === routineView}">${esc(r.name)}</button>`).join('')}
       </div>`;
 }
 function routineSub(r) {
@@ -2303,7 +2301,7 @@ function routinesPanel() {
       <ul class="rlist">${shown.map((r) => `
         <li><a href="#/routine/edit/${r.id}" class="rrow">
           <span class="grow"><b>${esc(r.name)}</b><span>${esc(routineSub(r))}</span></span>
-          ${!usable.has(r.id) ? '<span class="tag">Plus</span>' : r.id === def ? '<span class="tag core">Default</span>' : ''}${usable.has(r.id) && r.id === today && today !== def ? '<span class="tag">Today</span>' : ''}
+          ${!usable.has(r.id) ? '<span class="tag">Plus</span>' : r.id === def ? '<span class="tag core">Default</span>' : ''}
           <span class="chev" aria-hidden="true">→</span>
           <span class="visually-hidden">, edit</span>
         </a></li>`).join('')}
