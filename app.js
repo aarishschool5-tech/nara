@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.22.1';
+const APP_VERSION = '1.22.2';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -1765,7 +1765,7 @@ function mountRoutine(container, onChange, rid, { edit = false } = {}) {
             <span class="txt">
               <span class="name">${esc(s.name)}${s.core ? ' <span class="tag core">Core</span>' : ''}${s.optional ? ' <span class="tag">Optional</span>' : ''}</span>
               ${s.custom ? '' : `<span class="why" style="display:block">${esc(s.why)}</span>`}
-              ${s.custom ? `<a class="step-meta mine-link" href="#/edit-product/${s.mine[0].id}" style="display:block">Your product · Edit<span class="visually-hidden"> ${esc(s.name)}</span></a>`
+              ${s.custom ? `<a class="step-meta mine-link" href="#/edit-product/${s.mine[0].id}" style="display:block">Your step · Edit<span class="visually-hidden"> ${esc(s.name)}</span></a>`
                 : s.mine.length ? s.mine.map((x) => `<a class="prod mine-link" href="#/edit-product/${x.id}" style="display:block">${esc(x.name)}<span class="visually-hidden">, your product, edit</span></a>`).join('')
                 : `<span class="prod" style="display:block">${s.need ? 'Look for: ' : ''}${esc(s.prod)}</span>`}
               ${s.meta ? `<span class="step-meta" style="display:block">${esc(s.meta)}</span>` : ''}
@@ -1777,7 +1777,7 @@ function mountRoutine(container, onChange, rid, { edit = false } = {}) {
       ${edit ? `<p class="small muted swipe-hint">${routine.hiddenCount ? `${routine.hiddenCount} step${routine.hiddenCount === 1 ? '' : 's'} removed · <button type="button" class="link-btn underline small" id="restoreSteps">Restore</button>` : 'Swipe a step left to remove it.'}</p>` : ''}
       <a class="add-product" href="#/add-product/${routineTab}${routine.rid ? `?r=${routine.rid}` : ''}">
         <span class="add-icon" aria-hidden="true">+</span>
-        <span class="grow"><b>Add a product</b><span>Name what you use and where it goes</span></span>
+        <span class="grow"><b>Add a step</b><span>A product or step you use, and when</span></span>
       </a>
       <p class="routine-status ${coreDone ? 'ok' : ''}" role="status">${coreStatus(today)}</p>`;
     if (edit) bindSwipes(container, (li) => removeStep(li), draw);
@@ -3742,7 +3742,7 @@ const PLUS_PERKS = [
   ['Ask Nara', 'Your personal skin guide. Ask about your routine, an ingredient, or something you saw online.'],
   ['Unlimited product scans', 'Snap any product and know straight away: keep it, use it less, or drop it.'],
   ['Unlimited routine analyses', 'Snap your products whenever your routine changes and see how they work together.'],
-  ['Your products in your routine', 'Name what you use and it appears in your routine, ready to check off.'],
+  ['Your own steps', 'Add the products and steps you use, ready to check off each day.'],
   ['Streak freeze', 'Miss a day, keep your streak. Two freezes every month, used automatically.'],
   ['Your palette', 'Rhododendron, Prayer flags or Dusk: new colors across the whole app.'],
 ];
@@ -3865,15 +3865,15 @@ function viewPlus(sub) {
   });
 }
 
-/* ---- Add a product (Plus): photo + name + where it goes in the routine ---- */
+/* ---- Add a step (Plus): a name, and where it goes in the routine ---- */
 function viewAddProduct(slot, editId) {
   if (!isPlus()) {
     render(`
-      <div class="topbar"><a class="icon-btn" href="#/routine" id="back" aria-label="Back">${ICON.back}</a><span class="label">Add a product</span><span style="width:44px"></span></div>
+      <div class="topbar"><a class="icon-btn" href="#/routine" id="back" aria-label="Back">${ICON.back}</a><span class="label">Add a step</span><span style="width:44px"></span></div>
       <section class="panel out">
         <span class="out-icon">${ICON.lock}</span>
-        <h1 class="h2">Adding your products is part of Nara Plus</h1>
-        <p class="muted mt2">Name the products you actually use and they appear in your routine, ready to check off each day.</p>
+        <h1 class="h2">Adding your own steps is part of Nara Plus</h1>
+        <p class="muted mt2">Add the products and steps you actually use and they appear in your routine, ready to check off each day.</p>
         <a class="btn primary block mt3" href="#/plus">See Nara Plus</a>
         <a class="btn block mt2" href="#/routine" id="notNow">Not now</a>
       </section>`, { tabbar: 'routine' });
@@ -3887,32 +3887,32 @@ function viewAddProduct(slot, editId) {
   const wantR = editing ? productRoutine(editing) : new URLSearchParams(location.hash.split('?')[1] || '').get('r');
   const rid = usableRoutines().some((r) => r.id === wantR) ? wantR : todayRoutineId();
   const routine = routineSteps(routineMeta(rid));
-  const placed = new Set(editing ? productPlaces(editing) : []);
+  const placed = new Set(editing ? productPlaces(editing) : [`new:${slot}`]);
   const order = slot === 'am' ? ['am', 'pm'] : ['pm', 'am'];
   const opt = (val, label, on) => `<label class="check"><input type="checkbox" name="place" value="${val}" ${on ? 'checked' : ''}><span class="box" aria-hidden="true"></span><span>${label}</span></label>`;
   const group = (sl) => `
       <fieldset class="place-group">
         <legend class="label">${sl === 'am' ? 'Morning' : 'Evening'}</legend>
-        ${routine[sl].map((st) => opt(st.id, esc(st.name), placed.has(st.id))).join('')}
-        ${opt(`new:${sl}`, 'Its own step', placed.has(`new:${sl}`))}
+        ${opt(`new:${sl}`, 'As a new step', placed.has(`new:${sl}`))}
+        ${routine[sl].map((st) => opt(st.id, `In ${esc(st.name)}`, placed.has(st.id))).join('')}
       </fieldset>`;
   render(`
-    <div class="topbar"><a class="icon-btn" href="#/routine" id="back" aria-label="Back">${ICON.back}</a><span class="label">${editing ? 'Edit product' : 'Add a product'}</span><span style="width:44px"></span></div>
+    <div class="topbar"><a class="icon-btn" href="#/routine" id="back" aria-label="Back">${ICON.back}</a><span class="label">${editing ? 'Edit step' : 'Add a step'}</span><span style="width:44px"></span></div>
     <header class="page-head">
-      <h1 class="h1">${editing ? 'Edit product' : 'Add a product'}</h1>
+      <h1 class="h1">${editing ? 'Edit step' : 'Add a step'}</h1>
       <p class="sub">${editing ? (usableRoutines().length > 1 ? `In ${esc(routine.name)}` : 'In your routine') : usableRoutines().length > 1 ? `Adding to ${esc(routine.name)}` : 'It shows up in your routine, ready to check off'}</p>
     </header>
     <form id="addForm" novalidate>
       <section class="panel">
-        <label class="field"><span class="label">Product name</span>
-          <input class="input mt1" id="prodName" maxlength="60" autocomplete="off" placeholder="e.g. CeraVe Moisturizing Cream" required value="${editing ? esc(editing.name) : ''}"></label>
+        <label class="field"><span class="label">Name</span>
+          <input class="input mt1" id="prodName" maxlength="60" autocomplete="off" placeholder="e.g. Vitamin C serum" required value="${editing ? esc(editing.name) : ''}"></label>
       </section>
       <section class="panel">
         <div class="panel-head"><h2>Where it goes</h2></div>
-        <p class="small muted" style="margin:-8px 0 16px">Pick every step you use it in, morning and evening.</p>
+        <p class="small muted" style="margin:-8px 0 16px">Add it as a new step, or inside a step you already have. Morning, evening or both.</p>
         ${order.map(group).join('')}
       </section>
-      <button class="btn primary block mt3" type="submit" id="save">${editing ? 'Save changes' : 'Add to my routine'}</button>
+      <button class="btn primary block mt3" type="submit" id="save">${editing ? 'Save changes' : 'Add step'}</button>
       ${editing ? '<p class="center mt3"><button type="button" class="link-btn underline small" id="prodRemove">Remove from routine</button></p>' : ''}
     </form>`, { tabbar: 'routine' });
 
@@ -3927,7 +3927,7 @@ function viewAddProduct(slot, editId) {
   $('#addForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const name = $('#prodName').value.trim();
-    if (!name) { $('#prodName').setAttribute('aria-invalid', 'true'); $('#prodName').focus(); return toast('Give the product a name.'); }
+    if (!name) { $('#prodName').setAttribute('aria-invalid', 'true'); $('#prodName').focus(); return toast('Give the step a name.'); }
     const places = $$('input[name=place]:checked').map((c) => c.value);
     if (!places.length) return toast('Pick at least one place in your routine.');
     const id = editing ? editing.id : newId();
