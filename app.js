@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.22.0';
+const APP_VERSION = '1.22.1';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -2270,7 +2270,7 @@ async function viewHome(token) {
     ${launchBanner('home')}
     ${scanCard()}
 
-    <section class="panel streak" id="streak" aria-label="Streak"></section>
+    <section class="panel streak" id="streak" aria-label="Streak and consistency"></section>
 
     <section class="panel">
       <div class="panel-head"><h2>Today's routine</h2></div>
@@ -2278,8 +2278,11 @@ async function viewHome(token) {
       <div id="routine"></div>
     </section>
 
+    ${analysisCard(true)}
+
+    ${productsSection(p)}
   `, { tabbar: 'home' });
-  const redrawStreak = mountStreak($('#streak'), photoDates, { streakOnly: true });
+  const redrawStreak = mountStreak($('#streak'), photoDates);
   mountRoutine($('#routine'), redrawStreak);
   $$('.rday').forEach((b) => b.addEventListener('click', () => {
     if (b.getAttribute('aria-pressed') === 'true') return;
@@ -4472,8 +4475,8 @@ if (Launch.el) {
   Launch.el.addEventListener('click', () => Launch.hide());
   Launch.play(); // on a cold start, and again when coming back after a while (below)
 }
-// Away 90 seconds or more: replay the animation and redraw the current screen behind it, so nothing
-// half-drawn shows. Not after picking a photo or paying, and forms in progress keep what's typed.
+// Away 90 seconds or more: a fresh start, as if the app had been closed and reopened (the start-up
+// animation plays and the page reloads). Not after picking a photo or paying; typed text is kept.
 (() => {
   const AWAY = 90e3;
   let hiddenAt = 0, pickingAt = 0;
@@ -4483,10 +4486,19 @@ if (Launch.el) {
     const away = Date.now() - hiddenAt;
     hiddenAt = 0;
     if (away < AWAY || Date.now() - pickingAt < 15 * 60e3 || Plus._awaitingCard) return;
-    if (!isLoggedIn()) return;
     Launch.play();
-    const path = location.hash.replace(/^#/, '').split('?')[0];
-    if (/^\/(home|routine|learn|progress|profile|plus)?$/.test(path)) route();
+    // Typed text in progress (a question, a product name): soft reset that keeps it
+    const typed = [...document.querySelectorAll('textarea, input')].some((el) => !/^(checkbox|radio|button|submit|file|hidden)$/i.test(el.type) && el.value.trim() && el.offsetParent);
+    if (typed) {
+      document.documentElement.classList.remove('kb');
+      document.documentElement.style.setProperty('--kb', '0px');
+      document.activeElement?.blur?.();
+      return;
+    }
+    // Otherwise a full fresh start, like closing and reopening the app: clears any layout,
+    // rotation or keyboard state. The animation covers the reload.
+    sessionStorage.setItem('nara:freshStart', String(Date.now()));
+    setTimeout(() => location.reload(), 60);
   };
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') hiddenAt = Date.now();
