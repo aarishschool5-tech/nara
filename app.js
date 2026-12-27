@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.22.3';
+const APP_VERSION = '1.22.4';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -3453,8 +3453,7 @@ function viewAsk() {
       <h1 class="h1">Ask Nara</h1>
       <p class="sub">A personal guide that knows your routine</p>
     </header>
-    ${scanCard()}
-    ${analysisCard(true)}`;
+    ${scanCard()}`;
 
   if (!plus) {
     render(`${head}
