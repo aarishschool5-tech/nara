@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.21.1';
+const APP_VERSION = '1.21.2';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -3039,9 +3039,7 @@ function pendingRoutine() {
   return x && Date.now() - x.at < 2 * 3600e3 ? x : null;
 }
 function bindPlan(r) {
-  const b = $('.use-plan');
-  if (!b) return;
-  b.addEventListener('click', () => {
+  $$('.use-plan').forEach((b) => b.addEventListener('click', () => {
     if (!isPlus()) return go('#/plus');
     const list = getRoutines();
     const entry = { source: 'plan', plan: r.plan, analysisId: r.id, date: String(r.date || todayKey()).slice(0, 10) };
@@ -3063,11 +3061,22 @@ function bindPlan(r) {
     routineView = id;
     toast(pending ? `${routineMeta(id).name} added. Switch to it on Home any day.` : 'Added to your routines and set as your default.');
     go('#/routine');
-  });
+  }));
+}
+// When the analysis was started from "Add a routine": the point of it, at the top of the result
+function pendingBanner(r) {
+  const pend = pendingRoutine();
+  if (!pend || !r.plan || getRoutines().some((x) => x.analysisId && x.analysisId === r.id)) return '';
+  return `<section class="panel add-new-routine">
+      <p class="label">Your new routine</p>
+      <h2 class="h2 mt1">${esc(pend.name)} is ready</h2>
+      <p class="small mt1">Nara adjusted what you use into a routine for your skin. Add it now, or read the analysis first.</p>
+      <button type="button" class="btn primary block mt2 use-plan">Add as ${esc(pend.name)}</button>
+    </section>`;
 }
 function aiReport(r) {
   const order = (label, list) => list?.length ? `<div><p class="label">${label}</p><ol class="order">${list.map((x) => `<li>${esc(x)}</li>`).join('')}</ol></div>` : '';
-  return `
+  return `${pendingBanner(r)}
     <section class="panel dark score-card">
       <p class="label">${esc(FIT[r.fit] || 'Your routine')}</p>
       <p class="verdict-big">${esc(r.headline)}</p>

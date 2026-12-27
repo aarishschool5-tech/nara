@@ -1020,3 +1020,5 @@ html.zoomable { touch-action: manipulation; }
 .step .mine-link { text-decoration: none; }
 .step .mine-link:hover, .step .mine-link:focus-visible { text-decoration: underline; }
 .add-product .add-icon { font-size: 24px; line-height: 1; }
+
+.add-new-routine { border: 2px solid var(--ink); background: var(--sage, #A3B18A); background: color-mix(in srgb, var(--sage, #A3B18A) 35%, var(--bg)); }
