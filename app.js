@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.22.2';
+const APP_VERSION = '1.22.3';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -3893,7 +3893,7 @@ function viewAddProduct(slot, editId) {
   const group = (sl) => `
       <fieldset class="place-group">
         <legend class="label">${sl === 'am' ? 'Morning' : 'Evening'}</legend>
-        ${opt(`new:${sl}`, 'As a new step', placed.has(`new:${sl}`))}
+        ${opt(`new:${sl}`, 'New step', placed.has(`new:${sl}`))}
         ${routine[sl].map((st) => opt(st.id, `In ${esc(st.name)}`, placed.has(st.id))).join('')}
       </fieldset>`;
   render(`
@@ -3909,7 +3909,7 @@ function viewAddProduct(slot, editId) {
       </section>
       <section class="panel">
         <div class="panel-head"><h2>Where it goes</h2></div>
-        <p class="small muted" style="margin:-8px 0 16px">Add it as a new step, or inside a step you already have. Morning, evening or both.</p>
+        <p class="small muted" style="margin:-8px 0 16px">A new step, or inside a step you already have. Morning, evening or both.</p>
         ${order.map(group).join('')}
       </section>
       <button class="btn primary block mt3" type="submit" id="save">${editing ? 'Save changes' : 'Add step'}</button>
