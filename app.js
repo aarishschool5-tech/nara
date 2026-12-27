@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.21.0';
+const APP_VERSION = '1.21.1';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -1355,7 +1355,7 @@ function viewPrivacy() {
       <h2>Saved to your account</h2>
       <p>So you can log in on any device: your email, first name, skin goals, quiz answers and skin profile, check-ins and streaks, the names of products you add, saved scans and analyses, Ask Nara chats (cleared after 24 hours) and your settings. Only you can read them.</p>
       <h2>Kept on this device only</h2>
-      <p>Your skin conditions (health information, only with your consent), your date of birth, your daily skin photos and the photos of products in your routine.</p>
+      <p>Your skin conditions (health information, only with your consent), your date of birth, and your daily skin photos.</p>
       <h2>Sent to our AI provider, only when you use it</h2>
       <p>When you use Ask Nara, a product scan or a routine analysis, your message or the photos and list you add, with your skin type, goals and routine, go to Anthropic (the maker of Claude) to write the answer. Nara doesn't keep the photos. Anthropic doesn't use them to train its models and keeps them only for a limited time under its business terms. Your skin conditions are never sent.</p>
       <h2>Payments</h2>
@@ -1757,14 +1757,12 @@ let routineTab = new Date().getHours() < 15 ? 'am' : 'pm';
 function mountRoutine(container, onChange, rid, { edit = false } = {}) {
   const p = skinProfile();
   let routine;
-  const imgs = {};
+  tidyProducts();
   const draw = () => {
     routine = rid ? routineSteps(routineMeta(rid), p) : activeRoutine(p);
     const today = getChecks()[todayKey()] || [];
     const steps = routineWithProducts(routine, routineTab);
     const coreDone = isDayDone(today);
-    // Only a real photo shows; products without one get no placeholder
-    const thumb = (x) => (imgs[x.id] ? `<img class="mine-img" src="${imgs[x.id]}" alt="">` : '');
     container.innerHTML = `
       <div class="tabs" role="tablist" aria-label="Routine time">
         <button class="tab" role="tab" id="tab-am" aria-controls="steps-panel" aria-selected="${routineTab === 'am'}" data-t="am">AM</button>
@@ -1778,18 +1776,19 @@ function mountRoutine(container, onChange, rid, { edit = false } = {}) {
             <span class="txt">
               <span class="name">${esc(s.name)}${s.core ? ' <span class="tag core">Core</span>' : ''}${s.optional ? ' <span class="tag">Optional</span>' : ''}</span>
               ${s.custom ? '' : `<span class="why" style="display:block">${esc(s.why)}</span>`}
-              ${s.mine.length ? '' : `<span class="prod" style="display:block">${s.need ? 'Look for: ' : ''}${esc(s.prod)}</span>`}
+              ${s.custom ? `<a class="step-meta mine-link" href="#/edit-product/${s.mine[0].id}" style="display:block">Your product · Edit<span class="visually-hidden"> ${esc(s.name)}</span></a>`
+                : s.mine.length ? s.mine.map((x) => `<a class="prod mine-link" href="#/edit-product/${x.id}" style="display:block">${esc(x.name)}<span class="visually-hidden">, your product, edit</span></a>`).join('')
+                : `<span class="prod" style="display:block">${s.need ? 'Look for: ' : ''}${esc(s.prod)}</span>`}
               ${s.meta ? `<span class="step-meta" style="display:block">${esc(s.meta)}</span>` : ''}
             </span>
           </label>
-          ${s.mine.map((x) => `<div class="mine">${thumb(x)}<a class="grow mine-edit" href="#/edit-product/${x.id}"><span class="mine-name">${esc(x.name)}</span><span class="mine-sub">${s.custom ? 'Your product · own step' : 'Your product'}</span><span class="visually-hidden">, edit</span></a><button class="icon-btn mine-del" data-del="${x.id}" aria-label="Remove ${esc(x.name)} from your routine">×</button></div>`).join('')}
           ${edit ? `</div>${s.core ? '' : `<button type="button" class="swipe-del" tabindex="-1" aria-label="Remove ${esc(s.name)} from this routine">Remove</button>`}` : ''}
           </li>`).join('')}
       </ul></div>
       ${edit ? `<p class="small muted swipe-hint">${routine.hiddenCount ? `${routine.hiddenCount} step${routine.hiddenCount === 1 ? '' : 's'} removed · <button type="button" class="link-btn underline small" id="restoreSteps">Restore</button>` : 'Swipe a step left to remove it.'}</p>` : ''}
       <a class="add-product" href="#/add-product/${routineTab}${routine.rid ? `?r=${routine.rid}` : ''}">
-        <span class="add-icon">${ICON.camera}</span>
-        <span class="grow"><b>Add a product</b><span>Add what you use, with a photo if you like</span></span>
+        <span class="add-icon" aria-hidden="true">+</span>
+        <span class="grow"><b>Add a product</b><span>Name what you use and where it goes</span></span>
       </a>
       <p class="routine-status ${coreDone ? 'ok' : ''}" role="status">${coreStatus(today)}</p>`;
     if (edit) bindSwipes(container, (li) => removeStep(li), draw);
@@ -1837,11 +1836,6 @@ function mountRoutine(container, onChange, rid, { edit = false } = {}) {
     onChange && onChange();
   }
   draw();
-  if (getMyProducts().length) Photos.productBlobs().then((b) => {
-    if (!container.isConnected) return;
-    Object.entries(b).forEach(([id, blob]) => { imgs[id] = blobUrl(blob); });
-    draw();
-  }).catch(() => {});
 }
 
 /* ---- Swipe left on a routine step to remove it (Routine tab) ---- */
@@ -2415,20 +2409,22 @@ function routineNameError(name, exceptId) {
 
 /* The products an analysis plan names (not "look for" suggestions) become the routine's own products,
    so they can be renamed, given a photo, moved or removed like any other. */
-function addPlanProducts(plan, rid) {
-  const steps = planToRoutine(plan, skinProfile());
-  const byName = new Map();
-  for (const slot of ['am', 'pm']) {
-    for (const st of steps[slot]) {
-      if (!st.fromPlan || st.need) continue;
-      const name = String(st.prod || '').trim().slice(0, 60);
-      if (name.length < 3) continue;
-      const key = name.toLowerCase();
-      if (!byName.has(key)) byName.set(key, { id: newId(), name, places: [], slot, photo: false, addedAt: Date.now(), routineId: rid });
-      byName.get(key).places.push(st.id);
-    }
-  }
-  if (byName.size) saveMyProducts([...getMyProducts(), ...byName.values()]);
+function addPlanProducts() {
+  // Products named in an analysis show as each step's product line; nothing to copy.
+}
+// Once: remove product entries earlier versions made from an analysis plan, and stored product photos
+function tidyProducts() {
+  if (U.get('productsTidy')) return;
+  const list = getMyProducts();
+  const routines = getRoutines();
+  const planNames = new Map(routines.filter((r) => r.source === 'plan' && r.plan).map((r) => {
+    const st = planToRoutine(r.plan, skinProfile());
+    return [r.id, new Set([...st.am, ...st.pm].filter((x) => x.fromPlan && !x.need).map((x) => String(x.prod || '').trim().slice(0, 60).toLowerCase()))];
+  }));
+  const keep = list.filter((x) => !(planNames.get(x.routineId)?.has(String(x.name).toLowerCase()) && !x.photo));
+  list.filter((x) => x.photo).forEach((x) => Photos.delProduct(x.id).catch(() => {}));
+  saveMyProducts(keep.map((x) => ({ ...x, photo: false })));
+  U.set('productsTidy', true);
 }
 // A name no other routine has: "From my analysis", then "From my analysis 2" ...
 function freeRoutineName(base) {
@@ -3768,7 +3764,7 @@ const PLUS_PERKS = [
   ['Ask Nara', 'Your personal skin guide. Ask about your routine, an ingredient, or something you saw online.'],
   ['Unlimited product scans', 'Snap any product and know straight away: keep it, use it less, or drop it.'],
   ['Unlimited routine analyses', 'Snap your products whenever your routine changes and see how they work together.'],
-  ['Your products in your routine', 'Snap your bottles and they appear in your routine, ready to check off.'],
+  ['Your products in your routine', 'Name what you use and it appears in your routine, ready to check off.'],
   ['Streak freeze', 'Miss a day, keep your streak. Two freezes every month, used automatically.'],
   ['Your palette', 'Rhododendron, Prayer flags or Dusk: new colors across the whole app.'],
 ];
@@ -3901,7 +3897,7 @@ function viewAddProduct(slot, editId) {
       <section class="panel out">
         <span class="out-icon">${ICON.lock}</span>
         <h1 class="h2">Adding your products is part of Nara Plus</h1>
-        <p class="muted mt2">Snap the bottles you actually use and they appear in your routine with their photo, ready to check off each day.</p>
+        <p class="muted mt2">Name the products you actually use and they appear in your routine, ready to check off each day.</p>
         <a class="btn primary block mt3" href="#/plus">See Nara Plus</a>
         <a class="btn block mt2" href="#/routine" id="notNow">Not now</a>
       </section>`, { tabbar: 'routine' });
@@ -3932,17 +3928,6 @@ function viewAddProduct(slot, editId) {
     </header>
     <form id="addForm" novalidate>
       <section class="panel">
-        <div class="panel-head"><h2>Photo</h2><span class="small muted">Optional</span></div>
-        <img id="prodPreview" class="prod-preview" alt="Your product photo" hidden>
-        <div class="photo-btns">
-          <label class="btn sm" for="prodCam">${ICON.camera}<span>Take photo</span></label>
-          <label class="btn sm" for="prodLib">${ICON.image}<span>Upload from photos</span></label>
-        </div>
-        <input type="file" id="prodCam" class="sr-file" accept="image/*" capture="environment" aria-label="Take a photo of the product">
-        <input type="file" id="prodLib" class="sr-file" accept="image/*" aria-label="Choose a photo of the product">
-        <button type="button" class="linklike small mt2" id="prodClear" hidden>Remove photo</button>
-      </section>
-      <section class="panel">
         <label class="field"><span class="label">Product name</span>
           <input class="input mt1" id="prodName" maxlength="60" autocomplete="off" placeholder="e.g. CeraVe Moisturizing Cream" required value="${editing ? esc(editing.name) : ''}"></label>
       </section>
@@ -3956,21 +3941,6 @@ function viewAddProduct(slot, editId) {
     </form>`, { tabbar: 'routine' });
 
   $('#back').addEventListener('click', (e) => { e.preventDefault(); history.length > 1 ? history.back() : go('#/routine'); });
-  let blob = null;
-  const showPhoto = () => {
-    const img = $('#prodPreview');
-    if (blob) { img.src = blobUrl(blob); img.hidden = false; } else { img.hidden = true; img.removeAttribute('src'); }
-    $('#prodClear').hidden = !blob;
-  };
-  ['#prodCam', '#prodLib'].forEach((sel) => $(sel).addEventListener('change', async (e) => {
-    const f = e.target.files && e.target.files[0];
-    e.target.value = '';
-    if (!f) return;
-    try { blob = await compressImage(f); showPhoto(); if (!$('#prodName').value) $('#prodName').focus(); }
-    catch { toast("That photo couldn't be read. Try another."); }
-  }));
-  $('#prodClear').addEventListener('click', () => { blob = null; showPhoto(); });
-  if (editing?.photo) Photos.productBlobs().then((b) => { if (b[editing.id] && !blob && $('#prodPreview')) { blob = b[editing.id]; showPhoto(); } }).catch(() => {});
   $('#prodRemove')?.addEventListener('click', async () => {
     if (!confirm(`Remove ${editing.name} from your routine?`)) return;
     saveMyProducts(getMyProducts().filter((y) => y.id !== editing.id));
@@ -3986,12 +3956,11 @@ function viewAddProduct(slot, editId) {
     if (!places.length) return toast('Pick at least one place in your routine.');
     const id = editing ? editing.id : newId();
     const item = editing
-      ? { ...editing, name, places, slot: placeSlot(places[0]), photo: !!blob, step: undefined }
-      : { id, name, places, slot: placeSlot(places[0]), photo: !!blob, addedAt: Date.now(), routineId: rid };
+      ? { ...editing, name, places, slot: placeSlot(places[0]), photo: false, step: undefined }
+      : { id, name, places, slot: placeSlot(places[0]), photo: false, addedAt: Date.now(), routineId: rid };
     $('#save').disabled = true;
     try {
-      if (blob) await Photos.putProduct(id, blob);
-      else if (editing?.photo) await Photos.delProduct(id).catch(() => {});
+      if (editing?.photo) await Photos.delProduct(id).catch(() => {});
       saveMyProducts(editing ? getMyProducts().map((y) => (y.id === id ? item : y)) : [...getMyProducts(), item]);
       routineTab = productSlots(item).includes(routineTab) ? routineTab : item.slot;
       toast(editing ? `${name} saved.` : `${name} added to your routine.`);

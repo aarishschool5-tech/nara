@@ -1016,3 +1016,7 @@ html.zoomable { touch-action: manipulation; }
 .swipe-hint { margin-top: var(--s2); }
 .swipe-hint .link-btn { min-height: 44px; padding: 0 4px; }
 @media (prefers-reduced-motion: reduce) { .swipe-content { transition: none; } }
+
+.step .mine-link { text-decoration: none; }
+.step .mine-link:hover, .step .mine-link:focus-visible { text-decoration: underline; }
+.add-product .add-icon { font-size: 24px; line-height: 1; }
