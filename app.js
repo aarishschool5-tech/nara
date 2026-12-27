@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.22.4';
+const APP_VERSION = '1.23.0';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -890,7 +890,7 @@ function usableRoutines() {
   const list = getRoutines();
   if (isPlus()) return list.slice(0, MAX_ROUTINES);
   const def = list.find((r) => r.id === U.get('defaultRoutine'));
-  return [def && def.source === 'nara' ? def : list.find((r) => r.source === 'nara') || list[0]];
+  return [def || list.find((r) => r.source === 'nara') || list[0]];
 }
 function defaultRoutineId() {
   const u = usableRoutines(), def = U.get('defaultRoutine');
@@ -2348,7 +2348,7 @@ function routineSub(r) {
 function routinesPanel() {
   const list = getRoutines(), usable = new Set(usableRoutines().map((r) => r.id));
   const def = defaultRoutineId(), today = todayRoutineId();
-  const shown = isPlus() ? list.slice(0, MAX_ROUTINES) : list;
+  const shown = isPlus() ? list.slice(0, MAX_ROUTINES) : list.filter((r) => usable.has(r.id) || r.source !== 'nara');
   const full = isPlus() && list.length >= MAX_ROUTINES;
   return `
     <section class="panel" id="routines">
@@ -2406,16 +2406,18 @@ function freeRoutineName(base) {
 
 /* Delete a routine with its products and their photos. Always leaves at least one routine. */
 async function deleteRoutine(meta) {
-  if (getRoutines().length < 2) return;
-  if (!confirm(`Delete ${meta.name}? Its products and their photos are removed too.`)) return;
+  const free = !isPlus();
+  if (getRoutines().length < 2 && !(free && meta.source === 'plan')) return;
+  if (!confirm(free ? `Delete ${meta.name}? You'll go back to Nara's routine for your skin.` : `Delete ${meta.name}? Its steps are removed too.`)) return;
   const gone = getMyProducts().filter((x) => productRoutine(x) === meta.id);
   for (const x of gone) await Photos.delProduct(x.id).catch(() => {});
   saveMyProducts(getMyProducts().filter((x) => productRoutine(x) !== meta.id));
-  const rest = getRoutines().filter((r) => r.id !== meta.id);
+  let rest = getRoutines().filter((r) => r.id !== meta.id);
+  if (free && !rest.some((r) => r.source === 'nara')) rest = [{ id: newId(), name: "Nara's routine", source: 'nara' }, ...rest];
   saveRoutines(rest);
-  if (U.get('defaultRoutine') === meta.id) U.set('defaultRoutine', rest[0].id);
+  if (U.get('defaultRoutine') === meta.id) U.set('defaultRoutine', (free && rest.find((r) => r.source === 'nara')) ? rest.find((r) => r.source === 'nara').id : rest[0].id);
   if (U.get('routineToday')?.id === meta.id) U.del('routineToday');
-  toast(`${meta.name} deleted.`);
+  toast(free ? `${meta.name} deleted. You're back on Nara's routine.` : `${meta.name} deleted.`);
   go('#/routine', true);
 }
 
@@ -2487,6 +2489,7 @@ function viewRoutineForm(editId) {
       ${meta && isPlus() ? `<section class="panel"><label class="check"><input type="checkbox" id="rDefault" ${isDef ? 'checked disabled' : ''}><span class="box" aria-hidden="true"></span><span>Use this routine every day unless I switch on Home</span></label></section>` : ''}
       ${meta ? '' : '<button class="btn primary block mt3" type="submit">Add routine</button>'}
       ${meta && list.length > 1 && isPlus() ? '<button class="btn block mt2" type="button" id="rDelete">Delete this routine</button>' : ''}
+      ${meta && !isPlus() && meta.source === 'plan' ? `<button class="btn block mt3" type="button" id="rDelete">Delete this routine</button><p class="small muted center mt2">You'll go back to Nara's routine for your skin.</p>` : ''}
     </form>`, { tabbar: 'routine' });
   bindBack();
   $('#rForm').addEventListener('submit', async (e) => {
@@ -2994,7 +2997,7 @@ function planPanel(r) {
       <span class="small">${esc(st.how)}</span>
       <span class="step-meta">${[st.frequency, planWait(st.wait) || 'No wait'].filter(Boolean).map(esc).join(' · ')}</span>
     </span></li>`).join('')}</ol></div>` : '';
-  const current = isPlus() && getRoutines().some((x) => x.analysisId && x.analysisId === r.id);
+  const current = usableRoutines().some((x) => x.analysisId && x.analysisId === r.id);
   return `<section class="panel plan">
       <div class="panel-head"><h2>Your adjusted routine</h2></div>
       ${r.plan.changes ? `<p class="small muted">${esc(r.plan.changes)}</p>` : ''}
@@ -3009,8 +3012,25 @@ function pendingRoutine() {
 }
 function bindPlan(r) {
   $$('.use-plan').forEach((b) => b.addEventListener('click', () => {
-    if (!isPlus()) return go('#/plus');
     const list = getRoutines();
+    if (!isPlus()) {
+      // Free: this becomes their one routine, in place of Nara's (or of their earlier analysis routine)
+      const def = routineMeta(defaultRoutineId());
+      const entry = { source: 'plan', plan: r.plan, analysisId: r.id, date: String(r.date || todayKey()).slice(0, 10) };
+      U.del('pendingRoutine');
+      if (def.source === 'plan') {
+        if (!confirm(`Replace ${def.name} with this routine?`)) return;
+        saveRoutines(list.map((x) => (x.id === def.id ? { ...x, ...entry } : x)));
+      } else {
+        const id = newId();
+        const keep = list.length >= MAX_ROUTINES ? list.filter((x) => x.source === 'nara' || x.id !== list.find((y) => y.source !== 'nara')?.id) : list;
+        saveRoutines([...keep, { id, name: freeRoutineName('My routine'), ...entry }]);
+        U.set('defaultRoutine', id);
+      }
+      routineView = null;
+      toast("This is your routine now. Delete it any time to go back to Nara's routine.");
+      return go('#/routine');
+    }
     const entry = { source: 'plan', plan: r.plan, analysisId: r.id, date: String(r.date || todayKey()).slice(0, 10) };
     let id;
     const pending = pendingRoutine();
