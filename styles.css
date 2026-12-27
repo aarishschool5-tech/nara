@@ -1022,3 +1022,12 @@ html.zoomable { touch-action: manipulation; }
 .add-product .add-icon { font-size: 24px; line-height: 1; }
 
 .add-new-routine { border: 2px solid var(--ink); background: var(--sage, #A3B18A); background: color-mix(in srgb, var(--sage, #A3B18A) 35%, var(--bg)); }
+
+/* Home streak card: link to the history on Progress */
+.streak-more { display: inline-flex; align-items: center; gap: var(--s1); min-height: 44px; font-size: 14px; font-weight: 600; color: var(--ink); text-decoration: none; position: relative; z-index: 1; }
+.streak-more:hover, .streak-more:focus-visible { text-decoration: underline; }
+/* Ask: the main feature stands out in the tab bar */
+.tabbar a[href="#/ask"] { background: var(--bg); color: var(--ink); margin: 6px 4px; min-height: 52px; }
+.tabbar a[href="#/ask"][aria-current="page"] { color: var(--ink); background: var(--peach); }
+.tabbar a[href="#/ask"][aria-current="page"]::before { display: none; }
+.tabbar a[href="#/ask"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

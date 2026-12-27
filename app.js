@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.21.2';
+const APP_VERSION = '1.22.0';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -1613,21 +1613,10 @@ function viewResults({ review = false } = {}) {
       <p class="muted small" style="margin-bottom:16px">People with skin like yours often notice some of these.</p>
       <ul class="signs">${skinSigns(p).map(([a, b]) => `<li><b>${esc(a)}</b><span>${esc(b)}</span></li>`).join('')}</ul>
     </section>
-
-    <section class="section">
-      <div class="section-head"><h2 class="h2">Your skin profile</h2></div>
-      <dl class="skin-profile">${profileRows.map(([k, v, line]) => `<div><dt>${esc(k)}</dt><dd><b>${esc(v)}</b><span>${esc(line)}</span></dd></div>`).join('')}</dl>
-    </section>` : `
+` : `
     <section class="section">
       <a class="banner panel" href="#/quiz/1" id="retakeDeep"><span><strong>Nara's quiz now goes deeper</strong><br><span class="small muted">Retake it to see your sensitivity and concerns like dehydration, texture and breakouts.</span></span><span class="arrow" aria-hidden="true">→</span></a>
     </section>`}
-
-    <section class="section">
-      <div class="section-head"><h2 class="h2">What to know</h2></div>
-      <div class="facts">
-        ${facts.slice(0, 4).map((f, i) => `<div class="fact"><span class="n">${pad(i + 1)}</span><p>${esc(f)}</p></div>`).join('')}
-      </div>
-    </section>
 
     <section class="section">
       <div class="section-head"><h2 class="h2">How to approach your care</h2></div>
@@ -1919,12 +1908,12 @@ function routineWithProducts(routine, slot) {
 
 function coreStatus(today) {
   const n = CORE_STEPS.filter((c) => today.includes(c)).length;
-  return n === CORE_STEPS.length ? 'Today counted ✓' : `${n} of ${CORE_STEPS.length} core steps · today counts at ${CORE_STEPS.length}`;
+  return n === CORE_STEPS.length ? 'Today counted ✓' : `${n} of ${CORE_STEPS.length} core steps`;
 }
 
 /* ---- Shared: streak + calendar ---- */
 let calMonth = null;
-function mountStreak(container, photoDates, { calendarOnly = false } = {}) {
+function mountStreak(container, photoDates, { calendarOnly = false, streakOnly = false } = {}) {
   const now = new Date();
   if (!calMonth) calMonth = { y: now.getFullYear(), m: now.getMonth() };
   const draw = () => {
@@ -1968,7 +1957,7 @@ function mountStreak(container, photoDates, { calendarOnly = false } = {}) {
           </div>
           <span class="visually-hidden">Current streak ${current} days. Best ${best} days.</span>
         </div>`}
-        <div>
+        ${streakOnly ? `<a class="streak-more" href="#/progress">See your history<span class="arrow" aria-hidden="true">→</span></a>` : `<div>
           <div class="cal-head">
             <button class="icon-btn" id="prevM" aria-label="Previous month">${ICON.back}</button>
             <span class="month" aria-live="polite">${monthName}</span>
@@ -1980,10 +1969,10 @@ function mountStreak(container, photoDates, { calendarOnly = false } = {}) {
             ${cells}
           </div>
           <div class="legend" aria-hidden="true"><span><i class="done"></i>Completed</span><span><i class="today"></i>Today</span><span><i class="dot"></i>Photo</span>${frozen.size ? '<span><i class="frz"></i>Freeze</span>' : ''}</div>
-        </div>
+        </div>`}
       </div>`;
-    $('#prevM', container).addEventListener('click', () => { calMonth = m === 0 ? { y: y - 1, m: 11 } : { y, m: m - 1 }; draw(); $('#prevM', container).focus(); });
-    $('#nextM', container).addEventListener('click', () => { if (isCurrent) return; calMonth = m === 11 ? { y: y + 1, m: 0 } : { y, m: m + 1 }; draw(); $('#nextM', container).focus(); });
+    $('#prevM', container)?.addEventListener('click', () => { calMonth = m === 0 ? { y: y - 1, m: 11 } : { y, m: m - 1 }; draw(); $('#prevM', container).focus(); });
+    $('#nextM', container)?.addEventListener('click', () => { if (isCurrent) return; calMonth = m === 11 ? { y: y + 1, m: 0 } : { y, m: m + 1 }; draw(); $('#nextM', container).focus(); });
   };
   draw();
   return draw;
@@ -2281,25 +2270,16 @@ async function viewHome(token) {
     ${launchBanner('home')}
     ${scanCard()}
 
-    <section class="panel streak" id="streak" aria-label="Streak and consistency"></section>
-
-    ${analysisCard(true)}
+    <section class="panel streak" id="streak" aria-label="Streak"></section>
 
     <section class="panel">
-      <div class="panel-head"><h2>Today's routine</h2>${p.personalized ? '' : '<span class="chip">Starter</span>'}</div>
+      <div class="panel-head"><h2>Today's routine</h2></div>
       ${todaySwitch()}
       <div id="routine"></div>
     </section>
 
-    <section class="panel">
-      <div class="panel-head"><h2>Daily skin photo</h2><a class="link-btn underline" href="#/progress">All</a></div>
-      ${captureCard()}
-      ${recent.length ? `<div class="strip" aria-label="Recent photos">${recent.map((ph) => `<a href="#/compare/${ph.date}" class="thumb"><img src="${blobUrl(ph.blob)}" alt="Skin photo from ${fmtDate(ph.date, { day: 'numeric', month: 'long' })}"><span>${fmtDate(ph.date)}</span></a>`).join('')}</div>` : ''}
-    </section>
-
-    ${productsSection(p)}
   `, { tabbar: 'home' });
-  const redrawStreak = mountStreak($('#streak'), photoDates);
+  const redrawStreak = mountStreak($('#streak'), photoDates, { streakOnly: true });
   mountRoutine($('#routine'), redrawStreak);
   $$('.rday').forEach((b) => b.addEventListener('click', () => {
     if (b.getAttribute('aria-pressed') === 'true') return;
@@ -2309,7 +2289,6 @@ async function viewHome(token) {
     toast(`Today: ${routineMeta(b.dataset.r).name}.`);
   }));
   bindLaunchBanner();
-  bindCapture(() => route());
   Push.sync();
 }
 
@@ -2332,23 +2311,11 @@ function viewRoutine() {
       <div class="panel-head"><h2>Reminders</h2></div>
       ${reminderBody()}
     </section>
-    <section class="panel">
-      <div class="panel-head"><h2>Guide for your skin</h2></div>
-      <div class="accs">
-        <details class="acc">
-          <summary><span><span class="acc-title">How to approach your care</span><span class="acc-meta">${info.principles.length} principles for ${p.personalized ? esc(p.label.toLowerCase()) : 'your'} skin</span></span></summary>
-          <div class="acc-body"><ol class="principles">${info.principles.map(([a, b], i) => `<li><span class="n">${pad(i + 1)}</span><span><b>${esc(a)}</b>${esc(b)}</span></li>`).join('')}</ol></div>
-        </details>
-        ${notes.length ? `<details class="acc">
-          <summary><span><span class="acc-title">Adjusted for you</span><span class="acc-meta">${esc(notes.map(([a]) => a).join(', '))}</span></span></summary>
-          <div class="acc-body"><ol class="principles">${notes.map(([a, b], i) => `<li><span class="n">${pad(i + 1)}</span><span><b>${esc(a)}</b>${esc(b)}</span></li>`).join('')}</ol>
-          <p class="note mt3">${NOT_MEDICAL}</p></div>
-        </details>` : ''}
-      </div>
-    </section>`, { tabbar: 'routine' });
+`, { tabbar: 'routine' });
   mountRoutine($('#routine'), null, routineView, { edit: true });
   $$('.rpick').forEach((b) => b.addEventListener('click', () => { routineView = b.dataset.r; viewRoutine(); $(`.rpick[data-r="${routineView}"]`)?.focus(); }));
   bindReminders();
+  if (sessionStorage.getItem('nara:toReminders')) { sessionStorage.removeItem('nara:toReminders'); setTimeout(() => $('#reminders')?.scrollIntoView({ block: 'start' }), 60); }
 }
 
 /* ---- Home: switch which routine you follow today (Plus, 2+ routines) ---- */
@@ -2736,7 +2703,7 @@ function viewProfile() {
     <section class="panel">
       <dl class="kv">
         <dt>Skin type</dt><dd>${p.personalized ? esc(p.label) : 'Not yet known'}</dd>
-        <dt>Goals</dt><dd>${u.goals?.length ? u.goals.map(esc).join(', ') : '—'}</dd>
+        ${u.goals?.length ? `<dt>Goals</dt><dd>${u.goals.map(esc).join(', ')}</dd>` : ''}
         <dt>Current streak</dt><dd>${streakInfo().current} days</dd>
         <dt>Plan</dt><dd>${isPlus() ? 'Nara Plus' : 'Free'}</dd>
         <dt>Member since</dt><dd>${new Date(u.createdAt).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</dd>
@@ -2748,13 +2715,12 @@ function viewProfile() {
         <li><button id="retake">Retake the quiz <span class="chev">→</span></button></li>
         <li><a href="#/plus">Nara Plus <span class="chev">→</span></a></li>
         <li><a href="#/settings">Settings &amp; privacy <span class="chev">→</span></a></li>
-        <li><a href="#/privacy">Privacy Notice <span class="chev">→</span></a></li>
-        <li><button id="logout">Log out <span class="chev">→</span></button></li>
+
       </ul>
     </section>`, { tabbar: 'profile' });
   $('#back').addEventListener('click', (e) => { e.preventDefault(); history.length > 1 ? history.back() : go('#/home'); });
   $('#retake').addEventListener('click', retakeQuiz);
-  $('#logout').addEventListener('click', logout);
+  $('#logout')?.addEventListener('click', logout);
 }
 
 /* ==========================================================================
@@ -3528,7 +3494,7 @@ function viewAsk() {
         <button class="btn primary send" id="askSend" type="submit" aria-label="Send">${ICON.send}</button>
       </form>
       <p class="fine mt1 chat-ttl">Chats clear after 24 hours.</p>
-      <p class="fine mt1">Your messages go to Nara's AI provider to write the answers. Not medical advice. Skin conditions you've shared stay on this device unless you mention them here.</p>
+      <p class="fine mt1">Answers are written by AI. Not medical advice. <a class="underline" href="#/privacy">Privacy</a></p>
     </section>`, { tabbar: 'ask' });
 
   const input = $('#askIn');
@@ -3825,7 +3791,6 @@ function viewPlus(sub) {
       <section class="panel">
         <div class="panel-head"><h2>Included</h2></div>
         <ul class="perks">${PLUS_PERKS.map(([a, b]) => `<li><b>${a}</b><span>${b}</span></li>`).join('')}</ul>
-        <p class="small muted mt2">Coming to Plus: ${PLUS_SOON.join(', ')}.</p>
       </section>
       ${manage ? `<a class="btn block mt3" href="${esc(manage)}" target="_blank" rel="noopener">Manage subscription</a>` : ''}
       <p class="fine legal"><a href="${pageUrl('terms.html')}" target="_blank" rel="noopener">Terms of Use</a> · <a href="${pageUrl('privacy.html')}" target="_blank" rel="noopener">Privacy Policy</a></p>`, { tabbar: 'ask' });
@@ -3855,7 +3820,6 @@ function viewPlus(sub) {
     <section class="panel">
       <ul class="perks">${PLUS_PERKS.map(([a, b]) => `<li><b>${a}</b><span>${b}</span></li>`).join('')}</ul>
       <p class="small muted mt2">Unlimited means fair use: up to 300 product scans, 30 routine analyses and 300 Ask Nara messages a month.</p>
-      <p class="small muted mt2">Coming to Plus: ${PLUS_SOON.join(', ')}.</p>
     </section>
     <fieldset class="plans mt2">
       <legend class="visually-hidden">Choose a plan</legend>
@@ -3992,7 +3956,6 @@ function viewSettings() {
       <div class="panel-head"><h2>App</h2></div>
       <dl class="kv">
         <dt>Version</dt><dd id="ver">${APP_VERSION}</dd>
-        <dt>Updates</dt><dd id="swState">${'serviceWorker' in navigator ? 'Automatic' : 'Not supported'}</dd>
       </dl>
       <button class="btn block sm mt2" id="check">Check for updates</button>
     </section>
@@ -4000,12 +3963,12 @@ function viewSettings() {
     ${SB.on && SB.session() ? `
     <section class="panel">
       <div class="panel-head"><h2>Account</h2></div>
-      <dl class="kv"><dt>Signed in as</dt><dd>${esc(SB.session().user.email)}</dd><dt>Sign-in</dt><dd>Email and password</dd></dl>
+      <dl class="kv"><dt>Signed in as</dt><dd>${esc(SB.session().user.email)}</dd></dl>
     </section>` : ''}
 
-    <section class="panel" id="reminders">
-      <div class="panel-head"><h2>Reminders</h2></div>
-      ${reminderBody({ test: true })}
+    <section class="panel">
+      <ul class="list"><li><a href="#/routine" id="toReminders"><span>Reminders<br><span class="small muted">Set them on the Routine tab</span></span><span class="chev">→</span></a></li></ul>
+      ${devTools() ? `<div class="mt2">${reminderBody({ test: true })}</div>` : ''}
     </section>
 
     <section class="panel">
@@ -4020,9 +3983,6 @@ function viewSettings() {
       </ul>
     </section>
 
-    <section class="panel">
-      <ul class="list"><li><a href="#/plus"><span>Nara Plus<br><span class="small muted">${Plus.active() ? 'Member · manage, color' : 'See what Plus includes'}</span></span><span class="chev">→</span></a></li></ul>
-    </section>
 
     ${devTools() ? `<section class="panel">
       <div class="panel-head"><h2>Demo and testing</h2></div>
@@ -4035,6 +3995,7 @@ function viewSettings() {
     <button class="btn primary block mt3" id="logout">Log out</button>`, { tabbar: 'profile' });
 
   $('#back').addEventListener('click', (e) => { e.preventDefault(); history.length > 1 ? history.back() : go('#/profile'); });
+  $('#toReminders')?.addEventListener('click', () => sessionStorage.setItem('nara:toReminders', '1'));
   $('#check').addEventListener('click', async () => {
     if (!swReg) return toast('Updates are automatic when installed from the web.');
     toast('Checking…');
@@ -4509,8 +4470,31 @@ const Launch = {
 };
 if (Launch.el) {
   Launch.el.addEventListener('click', () => Launch.hide());
-  Launch.play(); // once per cold start; coming back to an app that's still open doesn't replay it
+  Launch.play(); // on a cold start, and again when coming back after a while (below)
 }
+// Away 90 seconds or more: replay the animation and redraw the current screen behind it, so nothing
+// half-drawn shows. Not after picking a photo or paying, and forms in progress keep what's typed.
+(() => {
+  const AWAY = 90e3;
+  let hiddenAt = 0, pickingAt = 0;
+  document.addEventListener('click', (e) => { if (e.target.closest?.('input[type=file], label[for], .ana-add, .capture')) pickingAt = Date.now(); }, true);
+  const back = () => {
+    if (!hiddenAt) return;
+    const away = Date.now() - hiddenAt;
+    hiddenAt = 0;
+    if (away < AWAY || Date.now() - pickingAt < 15 * 60e3 || Plus._awaitingCard) return;
+    if (!isLoggedIn()) return;
+    Launch.play();
+    const path = location.hash.replace(/^#/, '').split('?')[0];
+    if (/^\/(home|routine|learn|progress|profile|plus)?$/.test(path)) route();
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') hiddenAt = Date.now();
+    else back();
+  });
+  document.addEventListener('pause', () => { hiddenAt = Date.now(); });
+  document.addEventListener('resume', back);
+})();
 
 /* While typing: hide the tab bar, shrink the app above the keyboard, and scroll the text box into view. */
 (() => {
