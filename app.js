@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.23.0';
+const APP_VERSION = '1.24.0';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -1741,6 +1741,28 @@ function viewNudge() {
   });
 }
 
+/* ---- Day log: what was done each day, for the calendar ---- */
+function logDay(rid, routine) {
+  const ids = new Set(getChecks()[todayKey()] || []);
+  const slot = (sl) => { const st = routineWithProducts(routine, sl); return [st.filter((x) => ids.has(x.id)).length, st.length]; };
+  const log = U.get('dayLog', {});
+  if (!ids.size) delete log[todayKey()];
+  else log[todayKey()] = { r: routineMeta(rid)?.name || '', am: slot('am'), pm: slot('pm') };
+  const keys = Object.keys(log).sort();
+  keys.slice(0, Math.max(0, keys.length - 400)).forEach((k) => delete log[k]); // keep about a year
+  U.set('dayLog', log);
+}
+function daySummary(k) {
+  const ids = getChecks()[k] || [];
+  const log = U.get('dayLog', {})[k];
+  const part = (sl) => {
+    if (log) { const [d, t] = log[sl] || [0, 0]; return { d, t, ok: t > 0 && d >= t, some: d > 0 }; }
+    const d = ids.filter((id) => id.startsWith(sl + '-')).length;
+    return { d, t: 0, ok: sl === 'am' ? isDayDone(ids) : d > 0, some: d > 0 };
+  };
+  return { routine: log?.r || '', am: part('am'), pm: part('pm'), counted: isDayDone(ids), frozen: getFrozen().has(k) };
+}
+
 /* ---- Shared: routine block ---- */
 let routineTab = new Date().getHours() < 15 ? 'am' : 'pm';
 function mountRoutine(container, onChange, rid, { edit = false } = {}) {
@@ -1798,6 +1820,7 @@ function mountRoutine(container, onChange, rid, { edit = false } = {}) {
       if (checkNewDay()) return;
       const wasDone = isDayDone(getChecks()[todayKey()]);
       toggleStep(cb.dataset.id, cb.checked);
+      logDay(rid || todayRoutineId(), routine);
       const nowDone = isDayDone(getChecks()[todayKey()]);
       const status = $('.routine-status', container);
       status.className = 'routine-status' + (nowDone ? ' ok' : '');
@@ -1913,6 +1936,20 @@ function coreStatus(today) {
 
 /* ---- Shared: streak + calendar ---- */
 let calMonth = null;
+let openDay = null;
+function dayPop(k) {
+  const s = daySummary(k);
+  const title = esc(fmtDate(k, { weekday: 'long', day: 'numeric', month: 'long' }));
+  const yes = '<span class="dp-mark ok" aria-hidden="true">✓</span>', no = '<span class="dp-mark no" aria-hidden="true">✕</span>';
+  const row = (lab, x) => `<li>${x.ok ? yes : no}<b>${lab}</b><span>${x.ok ? (x.t ? `Done · ${x.d} of ${x.t} steps` : 'Done') : x.some ? `Partly · ${x.d}${x.t ? ` of ${x.t}` : ''} ${x.d === 1 && !x.t ? 'step' : 'steps'}` : 'Not done'}</span></li>`;
+  return `<div class="day-pop" role="region" aria-label="${title}">
+    <div class="dp-head"><p class="dp-date">${title}</p>
+      <button type="button" class="icon-btn dp-x" id="dayClose" aria-label="Close">✕</button></div>
+    ${s.routine ? `<p class="dp-routine">${esc(s.routine)}</p>` : ''}
+    <ul class="dp-list">${row('AM', s.am)}${row('PM', s.pm)}</ul>
+    <p class="dp-note">${s.counted ? 'Core steps done: this day counted.' : s.frozen ? 'Streak freeze used.' : k === todayKey() ? 'Check off cleanse, moisturize and SPF to count today.' : "Core steps weren't all done."}</p>
+  </div>`;
+}
 function mountStreak(container, photoDates, { calendarOnly = false, streakOnly = false } = {}) {
   const now = new Date();
   if (!calMonth) calMonth = { y: now.getFullYear(), m: now.getMonth() };
@@ -1945,7 +1982,8 @@ function mountStreak(container, photoDates, { calendarOnly = false, streakOnly =
       const isDone = done.has(k), isToday = k === todayKey(), hasPhoto = photoDates.has(k), fut = dt > now && !isToday, isFrozen = !isDone && frozen.has(k);
       if (isDone) cls.push('done'); if (isFrozen) cls.push('frozen'); if (isToday) cls.push('today'); if (hasPhoto) cls.push('photo'); if (fut) cls.push('future');
       const lab = `${dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}${isToday ? ', today' : ''}: ${isDone ? 'routine completed' : isFrozen ? 'streak freeze used' : fut ? 'upcoming' : 'not completed'}${hasPhoto ? ', photo saved' : ''}`;
-      cells += `<span class="${cls.join(' ')}" role="listitem" aria-label="${lab}">${d}</span>`;
+      cells += fut ? `<span class="${cls.join(' ')}" role="listitem" aria-label="${lab}">${d}</span>`
+        : `<span role="listitem" class="dwrap"><button type="button" class="${cls.join(' ')}${k === openDay ? ' open' : ''}" data-k="${k}" aria-label="${lab}. Show details" aria-expanded="${k === openDay}">${d}</button></span>`;
     }
     container.innerHTML = `
       <div class="streak-grid ${calendarOnly ? 'cal-only' : ''}">
@@ -1968,9 +2006,15 @@ function mountStreak(container, photoDates, { calendarOnly = false, streakOnly =
             ${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d) => `<span class="dow" aria-hidden="true">${d}</span>`).join('')}
             ${cells}
           </div>
+          ${openDay && openDay.slice(0, 7) === dkey(first).slice(0, 7) ? dayPop(openDay) : ''}
           <div class="legend" aria-hidden="true"><span><i class="done"></i>Completed</span><span><i class="today"></i>Today</span><span><i class="dot"></i>Photo</span>${frozen.size ? '<span><i class="frz"></i>Freeze</span>' : ''}</div>
         </div>`}
       </div>`;
+    $$('.cal button.d', container).forEach((b) => b.addEventListener('click', () => {
+      openDay = openDay === b.dataset.k ? null : b.dataset.k; draw();
+      $(`.cal button[data-k="${b.dataset.k}"]`, container)?.focus();
+    }));
+    $('#dayClose', container)?.addEventListener('click', () => { const k = openDay; openDay = null; draw(); $(`.cal button[data-k="${k}"]`, container)?.focus(); });
     $('#prevM', container)?.addEventListener('click', () => { calMonth = m === 0 ? { y: y - 1, m: 11 } : { y, m: m - 1 }; draw(); $('#prevM', container).focus(); });
     $('#nextM', container)?.addEventListener('click', () => { if (isCurrent) return; calMonth = m === 11 ? { y: y + 1, m: 0 } : { y, m: m + 1 }; draw(); $('#nextM', container).focus(); });
   };
@@ -4272,6 +4316,7 @@ const Sync = {
       let next = v;
       if (merge && cur != null) {
         if (k === 'checks') { next = { ...v }; for (const [d, ids] of Object.entries(cur)) next[d] = [...new Set([...(v[d] || []), ...ids])]; }
+        else if (k === 'dayLog') next = { ...(v || {}), ...cur };
         else if (k === 'frozen') next = [...new Set([...(v || []), ...cur])];
         else if (typeof cur === 'number' && typeof v === 'number') next = Math.max(cur, v);
         else next = cur;
