@@ -5,7 +5,7 @@
    ========================================================================== */
 'use strict';
 
-const APP_VERSION = '1.24.0';
+const APP_VERSION = '1.24.1';
 const LAUNCH_LOADER = true; // the thin loading bar on the start-up animation; set to false to hide it
 
 /* ---------- Small helpers ---------- */
@@ -912,7 +912,7 @@ function setHiddenSteps(rid, fn) {
   saveRoutines(getRoutines().map((r) => (r.id === rid ? { ...r, hidden: fn(r.hidden || []) } : r)));
 }
 function activeRoutine(p = skinProfile()) { return routineSteps(routineMeta(todayRoutineId()), p); }
-function setTodayRoutine(id) { U.set('routineToday', { date: todayKey(), id }); }
+function setTodayRoutine(id) { U.set('routineToday', { date: todayKey(), id }); if ((getChecks()[todayKey()] || []).length) logDay(id, routineSteps(routineMeta(id), skinProfile())); }
 
 function habitNotes() {
   const a = getAnswers();
@@ -1754,6 +1754,8 @@ function logDay(rid, routine) {
 }
 function daySummary(k) {
   const ids = getChecks()[k] || [];
+  // Today: always the routine you're on now
+  if (k === todayKey() && ids.length) logDay(todayRoutineId(), activeRoutine());
   const log = U.get('dayLog', {})[k];
   const part = (sl) => {
     if (log) { const [d, t] = log[sl] || [0, 0]; return { d, t, ok: t > 0 && d >= t, some: d > 0 }; }
